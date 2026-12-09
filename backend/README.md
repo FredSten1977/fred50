@@ -1,0 +1,25 @@
+# Fredrik 50 – API (Cloudflare Worker)
+
+TypeScript-Worker med D1 (`fred50`) og R2 (`fred50-media`). Deployes automatisk ved merge til main.
+
+```bash
+npm ci
+npm run dev          # lokalt, med .dev.vars (se .dev.vars.example)
+npm run typecheck && npm test
+```
+
+| Endepunkt | Hva |
+|---|---|
+| `POST /login` `{code}` | Firesifret kode → token (lagres i appen, så gjesten er logget inn videre) |
+| `POST /rsvp` | `coming` / `maybe` / `declined` (avmelding krever melding til Fredrik) |
+| `GET /spotify/search?q=` | Ekte Spotify-låter (bare enkeltlåter) |
+| `GET/POST /songs`, `POST /songs/:id/decision` | Forslag → verten legger i `early`, `late`, `dj` eller avviser |
+| `POST /media` | Rå bilde/video (JPEG, PNG, HEIC, MP4, MOV) → `key` |
+| `GET/POST /posts`, `POST /posts/:id/like` | Wall med tekst, bilde og video |
+| `GET/POST /memories` | Minner med bilde, tekst og år gjesten velger (1976–2027) |
+| `GET/POST /messages` | Melding fra gjest til vert |
+| `GET/POST /broadcasts` | Beskjed fra verten til alle (push) |
+| `GET/POST/DELETE /guests` | Verten lager gjester, som får hver sin kode |
+| `POST /devices` | Registrerer iPhonen for push |
+
+Push krever `APNS_KEY` og `APNS_KEY_ID` (samme .p8-nøkkel som golfappen kan brukes) som GitHub-hemmeligheter.
