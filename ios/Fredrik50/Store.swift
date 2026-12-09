@@ -135,6 +135,8 @@ final class Store: ObservableObject {
     @Published var broadcasts: [Broadcast] = []
     @Published var guests: [Guest] = []
     @Published var speeches: SpeechState?
+    /// Hilsenboken (bare verten får den fra serveren).
+    @Published var greetings: [Greeting] = []
     /// Serverens klokke minus telefonens, så nedtellingen stemmer selv om klokkene er litt ulike.
     @Published var clockOffset: TimeInterval = 0
     @Published var error: String?
@@ -205,6 +207,7 @@ final class Store: ObservableObject {
         guest = nil
         envelopeOpened = false
         selectedTab = .home
+        greetings = []
     }
 
     // MARK: Svar og meldinger
