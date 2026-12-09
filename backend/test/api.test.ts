@@ -81,6 +81,51 @@ describe("meldinger til verten", () => {
     expect((await app.call("GET", "/messages", { token: ola })).json.messages).toHaveLength(1);
     expect((await app.call("GET", "/messages", { token: await app.login(HOST) })).json.messages).toHaveLength(2);
   });
+
+  it("verten svarer, og bare gjesten som skrev ser svaret", async () => {
+    const kari = await app.login(KARI);
+    const ola = await app.login(OLA);
+    const host = await app.login(HOST);
+    const m = (await app.call("POST", "/messages", { token: kari, body: { text: "Kan jeg ta med gitaren?" } })).json.message;
+
+    expect((await app.call("POST", `/messages/${m.id}/reply`, { token: ola, body: { text: "Ja" } })).status).toBe(403);
+    expect((await app.call("POST", `/messages/${m.id}/reply`, { token: host, body: { text: " " } })).status).toBe(400);
+    expect((await app.call("POST", "/messages/9999/reply", { token: host, body: { text: "Ja" } })).status).toBe(404);
+
+    const r = await app.call("POST", `/messages/${m.id}/reply`, { token: host, body: { text: "Ja, ta den med!" } });
+    expect(r.status).toBe(200);
+    expect(r.json.message).toMatchObject({ reply: "Ja, ta den med!", reply_read: 0, is_read: 1 });
+
+    const mine = (await app.call("GET", "/messages", { token: kari })).json.messages;
+    expect(mine[0]).toMatchObject({ text: "Kan jeg ta med gitaren?", reply: "Ja, ta den med!", reply_read: 0 });
+    expect((await app.call("GET", "/messages", { token: ola })).json.messages).toHaveLength(0);
+
+    // Gjesten har sett svaret.
+    expect((await app.call("POST", "/messages/replies/seen", { token: kari })).status).toBe(200);
+    expect((await app.call("GET", "/messages", { token: kari })).json.messages[0].reply_read).toBe(1);
+
+    // Et nytt svar erstatter det gamle og er ulest igjen.
+    await app.call("POST", `/messages/${m.id}/reply`, { token: host, body: { text: "Husk kapoen" } });
+    expect((await app.call("GET", "/messages", { token: kari })).json.messages[0]).toMatchObject({ reply: "Husk kapoen", reply_read: 0 });
+  });
+
+  it("svaret sendes som push til gjesten", async () => {
+    const { generateKeyPairSync } = await import("node:crypto");
+    const pem = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+    app = createApp({ APNS_KEY: pem, APNS_KEY_ID: "K", APNS_TEAM_ID: "T", APNS_TOPIC: "no.test" });
+    seedGuests(app);
+    const sent: { url: string; body: string }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => (sent.push({ url, body: String(init.body) }), new Response(""))));
+    const kari = await app.login(KARI);
+    const host = await app.login(HOST);
+    await app.call("POST", "/devices", { token: kari, body: { token: "ab".repeat(32), environment: "production" } });
+    const m = (await app.call("POST", "/messages", { token: kari, body: { text: "Hei" } })).json.message;
+    sent.length = 0;
+    await app.call("POST", `/messages/${m.id}/reply`, { token: host, body: { text: "Hei selv!" } });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].url).toBe(`https://api.push.apple.com/3/device/${"ab".repeat(32)}`);
+    expect(JSON.parse(sent[0].body)).toMatchObject({ aps: { alert: { title: "Svar fra Fredrik", body: "Hei selv!" } }, tab: "messages" });
+  });
 });
 
 describe("låtforslag", () => {

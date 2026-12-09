@@ -1,4 +1,4 @@
-// Gjester, svar, låtforslag, meldinger til verten og beskjeder fra verten.
+// Gjester, svar, låtforslag, meldinger til verten (med vertens svar) og beskjeder fra verten.
 
 import { hostIds, sendPush } from "./push";
 import { syncPlaylists } from "./playlists";
@@ -209,6 +209,33 @@ export const partyRoutes: Route[] = [
     async (ctx) => {
       requireHost(ctx);
       await ctx.env.DB.prepare("UPDATE messages SET is_read = 1 WHERE id = ?").bind(Number(ctx.params.id)).run();
+      return { ok: true };
+    },
+  ],
+
+  [
+    "POST",
+    "/messages/:id/reply",
+    async (ctx) => {
+      requireHost(ctx);
+      const b = await body<{ text?: string }>(ctx.req);
+      const reply = text(b.text, "Svar", 2000);
+      const m = await ctx.env.DB.prepare(
+        "UPDATE messages SET reply = ?, replied_at = ?, reply_read = 0, is_read = 1 WHERE id = ? RETURNING *",
+      )
+        .bind(reply, now(), Number(ctx.params.id))
+        .first<{ guest_id: number }>();
+      if (!m) throw new HttpError(404, "Fant ikke meldingen");
+      ctx.waitUntil(sendPush(ctx.env, [m.guest_id], { title: "Svar fra Fredrik", body: reply }, { data: { tab: "messages" } }));
+      return { message: m };
+    },
+  ],
+  [
+    "POST",
+    "/messages/replies/seen",
+    async (ctx) => {
+      const me = requireMe(ctx);
+      await ctx.env.DB.prepare("UPDATE messages SET reply_read = 1 WHERE guest_id = ? AND reply IS NOT NULL").bind(me.id).run();
       return { ok: true };
     },
   ],
