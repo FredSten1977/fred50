@@ -88,7 +88,7 @@ struct Post: Decodable, Identifiable {
 
 struct Memory: Decodable, Identifiable {
     let id: Int
-    let year: Int
+    let year: Int?          // nil = uten årstall, vises bare under «Alle»
     let text: String
     let mediaUrl: String?
     let mediaType: String?
@@ -282,9 +282,9 @@ final class Store: ObservableObject {
         await run { memories = (try await api.request("GET", "/memories") as R).memories }
     }
 
-    func addMemory(year: Int, text: String, media: PickedMedia?) async -> Bool {
+    func addMemory(year: Int?, text: String, media: PickedMedia?) async -> Bool {
         let ok = await run {
-            var body: [String: Any] = ["year": year, "text": text]
+            var body: [String: Any] = ["year": year ?? NSNull(), "text": text]
             if let media { body["media_key"] = try await api.upload(media).key }
             _ = try await api.request("POST", "/memories", body: body, as: OK.self)
         }
