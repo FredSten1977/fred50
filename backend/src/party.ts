@@ -7,7 +7,7 @@ import { type GuestRow, type Route, HttpError, body, newToken, now, publicGuest,
 
 export const LISTS = ["early", "late", "dj"] as const;
 export const LIST_NAMES: Record<string, string> = { early: "Early liste", late: "Sen liste", dj: "DJ set" };
-const RSVP = ["coming", "maybe", "declined"];
+const RSVP = ["coming", "declined"];
 export const MAX_PENDING_SONGS = 5;
 
 async function newCode(ctx: { env: { DB: D1Database } }): Promise<string> {
