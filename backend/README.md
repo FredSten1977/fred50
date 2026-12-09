@@ -18,6 +18,8 @@ npm run typecheck && npm test
 | `GET/POST /posts`, `POST /posts/:id/like` | Wall med tekst, bilde og video |
 | `GET/POST /memories` | Minner med bilde, tekst og år gjesten velger (1976–2027) |
 | `GET/POST /messages` | Melding fra gjest til vert |
+| `GET/POST/DELETE /greetings/mine` | Gjestens egen hilsen til Fredrik |
+| `GET /greetings` | Hilsenboken (bare verten) |
 | `GET/POST /broadcasts` | Beskjed fra verten til alle (push) |
 | `GET/POST/DELETE /guests` | Verten lager gjester, som får hver sin kode |
 | `POST /devices` | Registrerer iPhonen for push |
