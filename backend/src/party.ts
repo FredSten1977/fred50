@@ -1,7 +1,7 @@
 // Gjester, svar, låtforslag, meldinger til verten og beskjeder fra verten.
 
 import { hostIds, sendPush } from "./push";
-import { syncPlaylists } from "./playlists";
+import { reconcileIfDue, syncPlaylists } from "./playlists";
 import { getTrack } from "./spotify";
 import { type GuestRow, type Route, HttpError, body, newToken, now, publicGuest, rateLimit, requireHost, requireMe, text } from "./util";
 
@@ -114,6 +114,8 @@ export const partyRoutes: Route[] = [
     "/songs",
     async (ctx) => {
       const me = requireMe(ctx);
+      // Låter Fredrik har slettet eller flyttet direkte i Spotify skal også bort/flyttes her.
+      await reconcileIfDue(ctx.env);
       const r = await ctx.env.DB.prepare(
         `SELECT s.*, g.name AS guest_name FROM songs s JOIN guests g ON g.id = s.guest_id
          WHERE s.status = 'approved' OR s.guest_id = ? OR ? = 1 ORDER BY s.created_at`,
