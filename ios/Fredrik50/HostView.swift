@@ -21,6 +21,9 @@ struct HostView: View {
                 let unanswered = store.messages.filter { $0.reply == nil }.count
                 hostRow("Meldinger til deg", unread > 0 ? "\(unread) nye" : unanswered > 0 ? "\(unanswered) uten svar" : "Les og svar gjestene", "tray")
             }
+            NavigationLink { GreetingBookView() } label: {
+                hostRow("Hilsenboken", greetingSummary, "book.closed")
+            }
             NavigationLink { GuestsView() } label: { hostRow("Gjester og koder", "Legg til gjester, hver får sin kode", "person.2") }
             NavigationLink { InfoView() } label: { hostRow("Praktisk info", "Slik gjestene ser den", "mappin.and.ellipse") }
         }
@@ -29,12 +32,21 @@ struct HostView: View {
             await store.loadSongs()
             await store.loadMessages()
             await store.loadSpeeches()
+            await store.loadGreetingBook()
         }
         .refreshable {
+            await store.loadGreetingBook()
             await store.loadSpeeches()
             await store.loadGuests()
             await store.loadSongs()
             await store.loadMessages()
+        }
+    }
+    private var greetingSummary: String {
+        switch store.greetings.count {
+        case 0: return "Skriftlige hilsener fra gjestene"
+        case 1: return "1 hilsen til deg"
+        default: return "\(store.greetings.count) hilsener til deg"
         }
     }
     private var speechSummary: String {
