@@ -7,7 +7,6 @@ struct HomeView: View {
     @EnvironmentObject var store: Store
     @State private var declineText = ""
     @State private var askDecline = false
-    @State private var writing = false
 
     var body: some View {
         ScrollView {
@@ -39,7 +38,7 @@ struct HomeView: View {
                     }
 
                     if !store.isHost {
-                        MessageHostCard(writing: $writing)
+                        MessageHostCard()
                     }
 
                     let photos = store.posts.filter { $0.mediaType == "image" }.prefix(6)
@@ -75,13 +74,16 @@ struct HomeView: View {
         .task {
             await store.loadPosts()
             await store.loadBroadcasts()
+            if !store.isHost { await store.loadMessages() }
         }
+        .navigationDestination(isPresented: $store.openMessages) { GuestMessagesView() }
         .speechPolling()
         .refreshable {
             await store.loadSpeeches()
             await store.refreshMe()
             await store.loadPosts()
             await store.loadBroadcasts()
+            if !store.isHost { await store.loadMessages() }
         }
     }
 
@@ -523,46 +525,121 @@ extension View {
     }
 }
 
-/// Gjesten skriver en melding som bare Fredrik ser.
+/// Kortet på Hjem som åpner samtalen med Fredrik, med antall nye svar.
 struct MessageHostCard: View {
     @EnvironmentObject var store: Store
-    @Binding var writing: Bool
+
+    var body: some View {
+        NavigationLink { GuestMessagesView() } label: {
+            HStack(spacing: 12) {
+                Image(systemName: store.unseenReplies > 0 ? "envelope.badge" : "envelope")
+                    .font(.title2).foregroundStyle(Theme.red)
+                VStack(alignment: .leading) {
+                    Text("Send melding til Fredrik").font(.system(size: 15, weight: .semibold))
+                    Text(subtitle).font(.system(size: 13))
+                        .foregroundStyle(store.unseenReplies > 0 ? Theme.red : Theme.muted)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(Theme.muted)
+            }
+            .foregroundStyle(Theme.ink)
+        }
+        .bevelCard()
+    }
+
+    private var subtitle: String {
+        switch store.unseenReplies {
+        case 0: return store.messages.isEmpty ? "Bare han ser den" : "Bare han ser dem, og han kan svare deg"
+        case 1: return "Nytt svar fra Fredrik"
+        case let n: return "\(n) nye svar fra Fredrik"
+        }
+    }
+}
+
+/// Gjestens samtale med Fredrik: skriv en ny melding og se svarene hans.
+struct GuestMessagesView: View {
+    @EnvironmentObject var store: Store
     @State private var text = ""
     @State private var sent = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if writing {
-                Text("MELDING TIL FREDRIK").font(Theme.title(18)).tracking(1)
+        Screen(title: "Til Fredrik", eyebrow: "Meldinger") {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Bare Fredrik ser meldingene dine. Svarer han, får du et varsel.")
+                    .font(.system(size: 14)).foregroundStyle(Theme.muted)
                 TextField("Skriv til Fredrik …", text: $text, axis: .vertical)
-                    .lineLimit(3...6).padding(10).background(Color.white, in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
-                HStack {
-                    Button("Send") {
-                        Task {
-                            if await store.sendMessage(text) {
-                                text = ""; writing = false; sent = true; hideKeyboard()
-                            }
+                    .lineLimit(3...6).field()
+                Button("Send") {
+                    Task {
+                        if await store.sendMessage(text) {
+                            text = ""; sent = true; hideKeyboard()
+                            await store.loadMessages()
                         }
                     }
-                    .buttonStyle(PrimaryButton())
-                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    Button("Avbryt") { writing = false }.buttonStyle(OutlineButton())
                 }
-            } else {
-                Button { writing = true; sent = false } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "envelope").font(.title2).foregroundStyle(Theme.red)
-                        VStack(alignment: .leading) {
-                            Text("Send melding til Fredrik").font(.system(size: 15, weight: .semibold))
-                            Text(sent ? "Sendt! Fredrik har fått meldingen." : "Bare han ser den").font(.system(size: 13)).foregroundStyle(Theme.muted)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right").foregroundStyle(Theme.muted)
+                .buttonStyle(PrimaryButton())
+                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                if sent {
+                    Text("Sendt! Fredrik har fått meldingen.").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.red)
+                }
+            }
+            .bevelCard()
+
+            if !store.messages.isEmpty {
+                Heading(text: "Samtalen", size: 20)
+            }
+            ForEach(store.messages) { m in
+                VStack(alignment: .leading, spacing: 10) {
+                    MessageBubble(label: "Du · \(relativeTime(m.createdAt))", text: m.text, fromHost: false)
+                    if let reply = m.reply {
+                        MessageBubble(label: "Fredrik · \(relativeTime(m.repliedAt ?? m.createdAt))", text: reply, fromHost: true,
+                                      isNew: m.hasUnseenReply)
+                    } else {
+                        Text("Fredrik har ikke svart ennå").font(.system(size: 12)).foregroundStyle(Theme.muted)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
                     }
-                    .foregroundStyle(Theme.ink)
                 }
             }
         }
-        .bevelCard()
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            await store.loadMessages()
+            await store.markRepliesSeen()
+        }
+        .refreshable {
+            await store.loadMessages()
+            await store.markRepliesSeen()
+        }
+    }
+}
+
+/// Én melding i samtalen. Gjestens til venstre, Fredriks svar til høyre i rødt.
+struct MessageBubble: View {
+    let label: String
+    let text: String
+    let fromHost: Bool
+    var isNew = false
+
+    var body: some View {
+        VStack(alignment: fromHost ? .trailing : .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                if isNew { Circle().fill(Theme.red).frame(width: 7, height: 7) }
+                Text(label).font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(fromHost ? Theme.red : Theme.muted)
+            }
+            Text(text).font(.system(size: 15))
+                .foregroundStyle(fromHost ? Theme.cream : Theme.ink)
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .background {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(fromHost
+                        ? LinearGradient(colors: [Theme.redLight, Theme.red, Theme.redDark], startPoint: .topLeading, endPoint: .bottomTrailing)
+                        : LinearGradient(colors: [.white, Theme.paper], startPoint: .top, endPoint: .bottom))
+                }
+                .bevel(cornerRadius: 16, light: fromHost ? 0.25 : 1, dark: fromHost ? .black.opacity(0.3) : Theme.paperDark)
+                .shadow(color: (fromHost ? Theme.red : Theme.ink).opacity(0.2), radius: 5, y: 4)
+                .textSelection(.enabled)
+        }
+        .frame(maxWidth: .infinity, alignment: fromHost ? .trailing : .leading)
+        .padding(fromHost ? .leading : .trailing, 40)
     }
 }

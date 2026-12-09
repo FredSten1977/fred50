@@ -18,7 +18,8 @@ struct HostView: View {
             }
             NavigationLink { InboxView() } label: {
                 let unread = store.messages.filter { $0.isRead == 0 }.count
-                hostRow("Meldinger til deg", unread == 0 ? "Avmeldinger og meldinger" : "\(unread) nye", "tray")
+                let unanswered = store.messages.filter { $0.reply == nil }.count
+                hostRow("Meldinger til deg", unread > 0 ? "\(unread) nye" : unanswered > 0 ? "\(unanswered) uten svar" : "Les og svar gjestene", "tray")
             }
             NavigationLink { GuestsView() } label: { hostRow("Gjester og koder", "Legg til gjester, hver får sin kode", "person.2") }
             NavigationLink { InfoView() } label: { hostRow("Praktisk info", "Slik gjestene ser den", "mappin.and.ellipse") }
@@ -140,23 +141,75 @@ struct InboxView: View {
         Screen(title: "Meldinger") {
             if store.messages.isEmpty {
                 Text("Ingen meldinger ennå.").font(.system(size: 15)).foregroundStyle(Theme.muted)
+            } else {
+                Text("Svarer du, får gjesten et varsel. Bare gjesten ser svaret.")
+                    .font(.system(size: 14)).foregroundStyle(Theme.muted)
             }
             ForEach(store.messages) { m in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text("\(m.kindLabel) · \(m.guestName ?? "")").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.red)
-                        Spacer()
-                        Text(relativeTime(m.createdAt)).font(.system(size: 12)).foregroundStyle(Theme.muted)
-                    }
-                    Text(m.text).font(.system(size: 15))
-                }
-                .card()
-                .overlay(alignment: .topLeading) { if m.isRead == 0 { Circle().fill(Theme.red).frame(width: 8, height: 8).offset(x: -3, y: -3) } }
-                .task { if m.isRead == 0 { await store.markRead(m) } }
+                InboxMessageCard(message: m)
+                    .task { if m.isRead == 0 { await store.markRead(m) } }
             }
         }
         .task { await store.loadMessages() }
         .refreshable { await store.loadMessages() }
+    }
+}
+
+/// Én melding fra en gjest, med Fredriks svar under og knapp for å svare.
+struct InboxMessageCard: View {
+    @EnvironmentObject var store: Store
+    let message: HostMessage
+    @State private var writing = false
+    @State private var text = ""
+    @State private var sending = false
+
+    var body: some View {
+        let m = message
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("\(m.kindLabel) · \(m.guestName ?? "")").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.red)
+                Spacer()
+                Text(relativeTime(m.createdAt)).font(.system(size: 12)).foregroundStyle(Theme.muted)
+            }
+            Text(m.text).font(.system(size: 15))
+
+            if let reply = m.reply, !writing {
+                MessageBubble(label: "Ditt svar · \(relativeTime(m.repliedAt ?? m.createdAt))", text: reply, fromHost: true)
+                    .padding(.top, 4)
+                Text(m.replyRead == 1 ? "Sett" : "Ikke sett ennå")
+                    .font(.system(size: 12)).foregroundStyle(Theme.muted)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+
+            if writing {
+                TextField("Svar til \(firstName(m)) …", text: $text, axis: .vertical)
+                    .lineLimit(2...6).field()
+                HStack {
+                    Button(m.reply == nil ? "Send svar" : "Send nytt svar") {
+                        sending = true
+                        Task {
+                            if await store.reply(to: m, text) { writing = false; text = ""; hideKeyboard() }
+                            sending = false
+                        }
+                    }
+                    .buttonStyle(PrimaryButton(color: Theme.red))
+                    .disabled(sending || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button("Avbryt") { writing = false; text = "" }.buttonStyle(OutlineButton())
+                }
+            } else {
+                Button { text = m.reply ?? ""; writing = true } label: {
+                    Label(m.reply == nil ? "Svar \(firstName(m))" : "Endre svaret", systemImage: "arrowshape.turn.up.left")
+                }
+                .buttonStyle(OutlineButton(color: Theme.red))
+                .padding(.top, 4)
+            }
+        }
+        .card()
+        .overlay(alignment: .topLeading) { if m.isRead == 0 { Circle().fill(Theme.red).frame(width: 8, height: 8).offset(x: -3, y: -3) } }
+    }
+
+    private func firstName(_ m: HostMessage) -> String {
+        (m.guestName ?? "gjesten").components(separatedBy: " ").first ?? "gjesten"
     }
 }
 

@@ -103,7 +103,12 @@ struct HostMessage: Decodable, Identifiable {
     let isRead: Int
     let createdAt: String
     let guestName: String?
+    /// Svaret fra verten (nil til han har svart).
+    let reply: String?
+    let repliedAt: String?
+    let replyRead: Int?
     var kindLabel: String { kind == "decline" ? "Avmelding" : "Melding" }
+    var hasUnseenReply: Bool { reply != nil && replyRead == 0 }
 }
 
 struct Broadcast: Decodable, Identifiable {
@@ -119,6 +124,8 @@ enum AppTab: Hashable { case home, songs, memories, wall, last }
 @MainActor
 final class Store: ObservableObject {
     @Published var selectedTab: AppTab = .home
+    /// Settes når gjesten trykker på et push-varsel med svar fra Fredrik.
+    @Published var openMessages = false
     @Published var guest: Guest?
     @Published var envelopeOpened = false
     @Published var songs = SongsResponse.empty
@@ -222,6 +229,23 @@ final class Store: ObservableObject {
 
     func markRead(_ m: HostMessage) async {
         _ = try? await api.request("POST", "/messages/\(m.id)/read", as: OK.self)
+    }
+
+    /// Verten svarer på en melding. Gjesten får svaret som push.
+    func reply(to m: HostMessage, _ text: String) async -> Bool {
+        let ok = await run { _ = try await api.request("POST", "/messages/\(m.id)/reply", body: ["text": text], as: OK.self) }
+        await loadMessages()
+        return ok
+    }
+
+    /// Antall svar fra Fredrik som gjesten ikke har sett.
+    var unseenReplies: Int { isHost ? 0 : messages.filter(\.hasUnseenReply).count }
+
+    /// Gjesten har åpnet meldingene sine og sett svarene.
+    func markRepliesSeen() async {
+        guard unseenReplies > 0 else { return }
+        _ = try? await api.request("POST", "/messages/replies/seen", as: OK.self)
+        await loadMessages()
     }
 
     // MARK: Låter
