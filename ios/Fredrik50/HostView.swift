@@ -6,7 +6,7 @@ struct HostView: View {
         Screen(title: "Vert") {
             let g = store.guests.filter { !$0.isHost }
             if !g.isEmpty {
-                Text("\(g.filter { $0.rsvp == "coming" }.count) kommer · \(g.filter { $0.rsvp == "maybe" }.count) kanskje · \(g.filter { $0.rsvp == "declined" }.count) kan ikke · \(g.filter { $0.rsvp == "pending" }.count) har ikke svart")
+                Text("\(g.filter { $0.rsvp == "coming" }.count) kommer · \(g.filter { $0.rsvp == "declined" }.count) kan ikke · \(g.filter { $0.rsvp == "pending" }.count) har ikke svart")
                     .font(.system(size: 14, weight: .semibold))
             }
             NavigationLink { BroadcastView() } label: { hostRow("Send beskjed", "Push-varsel til alle gjestene", "megaphone") }
@@ -201,7 +201,6 @@ struct GuestsView: View {
     private func label(_ rsvp: String) -> String {
         switch rsvp {
         case "coming": return "Kommer"
-        case "maybe": return "Kanskje"
         case "declined": return "Kan ikke"
         default: return "Har ikke svart"
         }

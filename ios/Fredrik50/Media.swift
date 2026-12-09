@@ -95,12 +95,15 @@ struct RemoteMedia: View {
             } else {
                 AsyncImage(url: url) { phase in
                     switch phase {
-                    case .success(let img): img.resizable().scaledToFill()
+                    // Et utfylt bilde er ofte større enn rammen. clipped() skjuler bare det som
+                    // stikker ut, så uten allowsHitTesting/contentShape stjal bildet trykk fra
+                    // knappene over (f.eks. årstallfilteret i Minner).
+                    case .success(let img): img.resizable().scaledToFill().allowsHitTesting(false)
                     case .failure: Image(systemName: "photo").foregroundStyle(Theme.muted)
                     default: ProgressView()
                     }
                 }
-                .frame(maxWidth: .infinity).frame(height: height).clipped().background(Theme.line)
+                .frame(maxWidth: .infinity).frame(height: height).clipped().contentShape(Rectangle()).background(Theme.line)
             }
         }
     }
