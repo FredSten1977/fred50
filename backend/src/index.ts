@@ -1,6 +1,7 @@
 import { partyRoutes } from "./party";
 import { pushRoutes } from "./push";
 import { serveMedia, socialRoutes } from "./social";
+import { playlistRoutes } from "./playlists";
 import { spotifyRoutes } from "./spotify";
 import { type Ctx, type Env, type Route, HttpError, json, sessionGuest } from "./util";
 
@@ -8,6 +9,7 @@ const routes: Route[] = [
   ["GET", "/health", async () => ({ ok: true })],
   ...partyRoutes,
   ...spotifyRoutes,
+  ...playlistRoutes,
   ...socialRoutes,
   ...pushRoutes,
 ];
@@ -50,7 +52,7 @@ export default {
       try {
         const out = await r.handler(ctx);
         await Promise.all(pending);
-        return json(out);
+        return out instanceof Response ? out : json(out);
       } catch (e) {
         if (e instanceof HttpError) return json({ error: e.message }, e.status);
         console.error(e);

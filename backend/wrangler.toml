@@ -12,6 +12,8 @@ APNS_TOPIC = "no.fredrik50.app"
 
 # Hemmeligheter (settes av deploy fra GitHub-hemmelighetene, eller med
 # npx wrangler secret put NAVN): SPOTIFY_CLIENT_SECRET og APNS_KEY.
+# Spotify-appen må ha Redirect URI https://fred50-api.pintoholding.workers.dev/spotify/callback
+# så verten kan koble til sin konto og backenden kan legge godkjente låter i spillelistene.
 # Lokalt: legg dem i .dev.vars.
 
 [[d1_databases]]

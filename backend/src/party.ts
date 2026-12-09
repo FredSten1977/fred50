@@ -1,6 +1,7 @@
 // Gjester, svar, låtforslag, meldinger til verten og beskjeder fra verten.
 
 import { hostIds, sendPush } from "./push";
+import { syncPlaylists } from "./playlists";
 import { getTrack } from "./spotify";
 import { type GuestRow, type Route, HttpError, body, newToken, now, publicGuest, rateLimit, requireHost, requireMe, text } from "./util";
 
@@ -166,7 +167,10 @@ export const partyRoutes: Route[] = [
       if (list) {
         ctx.waitUntil(sendPush(ctx.env, [song.guest_id], { title: "Låten din er med!", body: `${song.title} er lagt i ${LIST_NAMES[list]}.` }));
       }
-      return { song };
+      // Legg låten i (eller ta den ut av) Fredriks Spotify-liste. Feiler det, står den
+      // fortsatt som godkjent og prøves igjen ved neste godkjenning eller /spotify/sync.
+      const spotify = await syncPlaylists(ctx.env);
+      return { song, spotify };
     },
   ],
 
