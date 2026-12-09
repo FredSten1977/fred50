@@ -1,5 +1,8 @@
 import SwiftUI
 
+/// Hjem: kortstabel med lakksegl, preget «50», nedtelling i hevede ruter og
+/// kort som kan sveipes. Fargene er de samme som ellers i appen; det er
+/// formen (bevel, skygger og dybde) som gir 3D-følelsen.
 struct HomeView: View {
     @EnvironmentObject var store: Store
     @State private var declineText = ""
@@ -7,99 +10,68 @@ struct HomeView: View {
     @State private var writing = false
 
     var body: some View {
-        Screen(title: "Fredrik fyller 50") {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Lørdag 24. april kl. 17 · Møllefossen Café").font(.system(size: 15))
-                Text("Hei \(store.guest?.firstName ?? "")\(store.guest?.plusOne == true ? " (+1)" : "")! Kommer du?")
-                    .font(.system(size: 14)).opacity(0.85)
-                HStack(spacing: 8) {
-                    rsvpButton("Jeg kommer!", .coming)
-                    rsvpButton("Kan ikke", .declined)
-                }
-            }
-            .padding(18)
-            .foregroundStyle(Theme.cream)
-            .background(Theme.ink)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                header
+                    .padding(.horizontal, 22)
 
-            if askDecline {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("SYND DU IKKE KAN KOMME").font(Theme.title(20)).tracking(1)
-                    Text("For å melde deg av må du sende Fredrik en melding. Den går bare til ham.")
-                        .font(.system(size: 14)).foregroundStyle(Theme.muted)
-                    TextField("Melding til Fredrik (påkrevd)", text: $declineText, axis: .vertical)
-                        .lineLimit(3...6).padding(10).background(Color.white).overlay(Rectangle().stroke(Theme.line))
-                    Button("Send og meld meg av") {
-                        Task {
-                            if await store.setRSVP(.declined, message: declineText) {
-                                askDecline = false
-                                declineText = ""
+                InvitationDeck(askDecline: $askDecline)
+                    .padding(.horizontal, 22)
+                    .padding(.top, 8)
+                    .padding(.bottom, 14)
+
+                VStack(alignment: .leading, spacing: 14) {
+                    if askDecline {
+                        declineCard
+                    } else if store.rsvp == .declined {
+                        Text("Du er meldt av, og Fredrik har fått meldingen din. Ombestemmer du deg, trykker du «Jeg kommer!».")
+                            .font(.system(size: 15)).bevelCard()
+                    }
+                    SpeechLiveCard()
+                }
+                .padding(.horizontal, 22)
+
+                carousel
+
+                VStack(alignment: .leading, spacing: 18) {
+                    if let latest = store.broadcasts.first {
+                        PinnedNote(time: relativeTime(latest.createdAt), text: latest.body)
+                    }
+
+                    if !store.isHost {
+                        MessageHostCard(writing: $writing)
+                    }
+
+                    let photos = store.posts.filter { $0.mediaType == "image" }.prefix(6)
+                    if !photos.isEmpty {
+                        Button { store.selectedTab = .wall } label: {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text("Bildeveggen").font(Theme.title(20).weight(.semibold))
+                                Spacer()
+                                Text("Se alle").font(.system(size: 13)).foregroundStyle(Theme.muted)
+                            }
+                            .foregroundStyle(Theme.ink)
+                        }
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                            ForEach(Array(photos)) { p in
+                                RemoteMedia(path: p.mediaUrl, type: p.mediaType, height: 110)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .shadow(color: Theme.ink.opacity(0.25), radius: 6, y: 4)
                             }
                         }
                     }
-                    .buttonStyle(PrimaryButton(color: Theme.red))
-                    .disabled(declineText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .opacity(declineText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.5 : 1)
-                    Button("Avbryt") { askDecline = false }.font(.system(size: 14)).foregroundStyle(Theme.muted)
+
+                    Button("Logg ut") { store.logout() }
+                        .font(.footnote).foregroundStyle(Theme.muted).padding(.top, 4)
                 }
-                .card()
-            } else if store.rsvp == .declined {
-                Text("Du er meldt av, og Fredrik har fått meldingen din. Ombestemmer du deg, trykker du «Jeg kommer!».")
-                    .font(.system(size: 15)).card()
+                .padding(.horizontal, 22)
             }
-
-            if !store.isHost {
-                MessageHostCard(writing: $writing)
-            }
-
-            SpeechLiveCard()
-
-            Button { store.selectedTab = .songs } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "music.note").font(.title2)
-                    VStack(alignment: .leading) {
-                        Text("Festlista").font(.system(size: 13)).opacity(0.85)
-                        Text("Ønsk deg en sang til festen").font(.system(size: 15, weight: .semibold))
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                }
-                .padding(14).foregroundStyle(Theme.cream).background(Theme.red)
-            }
-
-            if !store.isHost {
-                NavigationLink { SpeechSignupView() } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "mic").font(.title2).foregroundStyle(Theme.red)
-                        VStack(alignment: .leading) {
-                            Text("Hold en tale").font(.system(size: 15, weight: .semibold))
-                            Text(speechSubtitle).font(.system(size: 13)).foregroundStyle(Theme.muted)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right").foregroundStyle(Theme.muted)
-                    }
-                    .foregroundStyle(Theme.ink).card()
-                }
-            }
-
-            if let latest = store.broadcasts.first {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Siste beskjed fra Fredrik · \(relativeTime(latest.createdAt))").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.red)
-                    Text(latest.body).font(.system(size: 15))
-                }.card()
-            }
-
-            let photos = store.posts.filter { $0.mediaType == "image" }.prefix(6)
-            if !photos.isEmpty {
-                Button { store.selectedTab = .wall } label: { Heading(text: "Bildeveggen", size: 18) }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
-                    ForEach(Array(photos)) { p in
-                        RemoteMedia(path: p.mediaUrl, type: p.mediaType, height: 110)
-                    }
-                }
-            }
-            Button("Logg ut") { store.logout() }
-                .font(.footnote).foregroundStyle(Theme.muted).padding(.top, 10)
+            .padding(.top, 20)
+            .padding(.bottom, 30)
         }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Theme.cream.ignoresSafeArea())
+        .foregroundStyle(Theme.ink)
         .task {
             await store.loadPosts()
             await store.loadBroadcasts()
@@ -113,25 +85,474 @@ struct HomeView: View {
         }
     }
 
+    // MARK: Toppen
+
+    private var header: some View {
+        HStack(alignment: .bottom) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("VELKOMMEN, \((store.guest?.firstName ?? "").uppercased())")
+                    .font(.system(size: 12, weight: .semibold)).tracking(3)
+                    .foregroundStyle(Theme.brown)
+                Text("Fredrik\nfyller")
+                    .font(Theme.title(34).weight(.bold))
+            }
+            Spacer()
+            EmbossedFifty()
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Fredrik fyller 50")
+    }
+
+    // MARK: Avmelding
+
+    private var declineCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("SYND DU IKKE KAN KOMME").font(Theme.title(20)).tracking(1)
+            Text("For å melde deg av må du sende Fredrik en melding. Den går bare til ham.")
+                .font(.system(size: 14)).foregroundStyle(Theme.muted)
+            TextField("Melding til Fredrik (påkrevd)", text: $declineText, axis: .vertical)
+                .lineLimit(3...6).padding(10)
+                .background(Color.white, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
+            Button("Send og meld meg av") {
+                Task {
+                    if await store.setRSVP(.declined, message: declineText) {
+                        askDecline = false
+                        declineText = ""
+                    }
+                }
+            }
+            .buttonStyle(RaisedButton(color: Theme.red))
+            .disabled(declineText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .opacity(declineText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.5 : 1)
+            Button("Avbryt") { askDecline = false }.font(.system(size: 14)).foregroundStyle(Theme.muted)
+        }
+        .bevelCard()
+    }
+
+    // MARK: Kortene som sveipes
+
+    private var carousel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Bli med på festen").font(Theme.title(20).weight(.semibold))
+                Spacer()
+                Text("Sveip").font(.system(size: 12)).foregroundStyle(Theme.brown)
+            }
+            .padding(.horizontal, 22)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 14) {
+                    Button { store.selectedTab = .songs } label: { FestlistaTile() }
+                        .buttonStyle(.plain)
+                        .tilt()
+                    if !store.isHost {
+                        NavigationLink { SpeechSignupView() } label: {
+                            FeatureTile(icon: "mic", title: "Hold en tale", subtitle: speechSubtitle)
+                        }
+                        .buttonStyle(.plain)
+                        .tilt()
+                    }
+                    Button { store.selectedTab = .memories } label: {
+                        FeatureTile(icon: "photo.on.rectangle", title: "Del et minne",
+                                    subtitle: store.memories.isEmpty ? "Bilder fra før" : "\(store.memories.count) minner")
+                    }
+                    .buttonStyle(.plain)
+                    .tilt()
+                    Button { store.selectedTab = .wall } label: {
+                        FeatureTile(icon: "bubble.left.and.bubble.right", title: "Wall",
+                                    subtitle: store.posts.isEmpty ? "Skriv en hilsen" : "\(store.posts.count) innlegg")
+                    }
+                    .buttonStyle(.plain)
+                    .tilt()
+                }
+                .padding(.horizontal, 22)
+                .padding(.top, 4)
+                .padding(.bottom, 22)
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.viewAligned)
+        }
+    }
+
     private var speechSubtitle: String {
         guard let mine = store.speeches?.myActive else { return "Meld deg på hos toastmaster" }
         return mine.status == "approved" ? "Du står på kjøreplanen" : "Påmeldt, venter på toastmaster"
     }
+}
 
-    private func rsvpButton(_ label: String, _ value: RSVP) -> some View {
-        let on = store.rsvp == value && !(value == .declined && askDecline)
-        return Button(label) {
+// MARK: - Invitasjonen som kortstabel
+
+struct InvitationDeck: View {
+    @EnvironmentObject var store: Store
+    @Binding var askDecline: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 14) {
+                CalendarBlock()
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("DU ER INVITERT").font(.system(size: 11, weight: .medium)).tracking(3)
+                        .foregroundStyle(Theme.sand)
+                    Text("Lørdag kl. 17").font(Theme.title(20))
+                    Text("Møllefossen Café").font(.system(size: 14)).foregroundStyle(Theme.sand)
+                }
+            }
+            .padding(.trailing, 70)
+
+            Countdown().padding(.top, 16)
+
+            Text("Hei \(store.guest?.firstName ?? "")\(store.guest?.plusOne == true ? " (+1)" : "")! Kommer du?")
+                .font(.system(size: 13)).opacity(0.85)
+                .padding(.top, 14).padding(.bottom, 8)
+
+            RSVPToggle(askDecline: $askDecline)
+        }
+        .padding(.horizontal, 20).padding(.top, 22).padding(.bottom, 20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .foregroundStyle(Theme.cream)
+        .background {
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(LinearGradient(colors: [Theme.oliveLight, Theme.ink, Theme.oliveDark],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay(alignment: .top) {
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .strokeBorder(LinearGradient(colors: [.white.opacity(0.22), .clear, .black.opacity(0.3)],
+                                                     startPoint: .top, endPoint: .bottom), lineWidth: 1.5)
+                }
+                .shadow(color: Theme.oliveDark.opacity(0.7), radius: 16, y: 14)
+        }
+        // Kortene bak: sand og rødt, litt vridd, så det ser ut som en stabel.
+        .background {
+            ZStack {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .fill(Theme.sand)
+                    .padding(.horizontal, 18)
+                    .offset(y: 16)
+                    .rotationEffect(.degrees(3))
+                    .shadow(color: Theme.ink.opacity(0.3), radius: 8, y: 6)
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .fill(LinearGradient(colors: [Theme.redLight, Theme.red, Theme.redDark],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .padding(.horizontal, 8)
+                    .offset(y: 8)
+                    .rotationEffect(.degrees(-2.5))
+                    .shadow(color: Theme.ink.opacity(0.35), radius: 8, y: 6)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            WaxSeal().offset(x: -14, y: -22)
+        }
+    }
+}
+
+struct CalendarBlock: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            Text("APR").font(.system(size: 10, weight: .bold)).tracking(1.5)
+            Text("24").font(Theme.title(28).weight(.bold))
+        }
+        .foregroundStyle(Theme.red)
+        .frame(width: 58, height: 64)
+        .background {
+            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.sand)
+                .overlay(alignment: .top) {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.cream).padding(.bottom, 3)
+                }
+                .shadow(color: .black.opacity(0.35), radius: 5, y: 4)
+        }
+        .accessibilityLabel("24. april")
+    }
+}
+
+/// Nedtelling til lørdag 24. april 2027 kl. 17 (norsk tid).
+struct Countdown: View {
+    @EnvironmentObject var store: Store
+    static let partyStart: Date = {
+        var c = DateComponents()
+        c.year = 2027; c.month = 4; c.day = 24; c.hour = 17
+        c.timeZone = TimeZone(identifier: "Europe/Oslo")
+        return Calendar(identifier: .gregorian).date(from: c) ?? .distantFuture
+    }()
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            let left = max(0, Int(Self.partyStart.timeIntervalSince(ctx.date.addingTimeInterval(store.clockOffset))))
+            if left == 0 {
+                Text("Festen er i gang!")
+                    .font(Theme.title(22).weight(.bold))
+                    .frame(maxWidth: .infinity, minHeight: 58)
+                    .background(tileBackground)
+            } else {
+                HStack(spacing: 8) {
+                    tile(left / 86_400, "dager", pad: false)
+                    tile(left % 86_400 / 3600, "timer")
+                    tile(left % 3600 / 60, "min")
+                    tile(left % 60, "sek")
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(left / 86_400) dager igjen til festen")
+            }
+        }
+    }
+
+    private func tile(_ n: Int, _ label: String, pad: Bool = true) -> some View {
+        VStack(spacing: 0) {
+            Text(pad ? String(format: "%02d", n) : "\(n)")
+                .font(Theme.title(22).weight(.bold)).monospacedDigit()
+                .contentTransition(.numericText(countsDown: true))
+            Text(label.uppercased()).font(.system(size: 10, weight: .medium)).tracking(1.5)
+                .foregroundStyle(Theme.sand)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+        .background(tileBackground)
+    }
+
+    private var tileBackground: some View {
+        RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .fill(LinearGradient(colors: [Theme.oliveTile, Theme.oliveLight], startPoint: .top, endPoint: .bottom))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(LinearGradient(colors: [.white.opacity(0.18), .black.opacity(0.3)],
+                                                 startPoint: .top, endPoint: .bottom), lineWidth: 1)
+            }
+    }
+}
+
+/// Kommer / Kan ikke som en bryter der en hevet «pute» glir mellom valgene.
+struct RSVPToggle: View {
+    @EnvironmentObject var store: Store
+    @Binding var askDecline: Bool
+    @Namespace private var ns
+
+    private var selected: RSVP? {
+        if askDecline { return .declined }
+        return store.rsvp
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            option("Jeg kommer!", .coming)
+            option("Kan ikke", .declined)
+        }
+        .padding(4)
+        .frame(height: 52)
+        .background {
+            Capsule().fill(Theme.oliveDeep)
+                .overlay(Capsule().stroke(Color.black.opacity(0.45), lineWidth: 3).blur(radius: 3).offset(y: 2).mask(Capsule()))
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
+        }
+        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: selected)
+    }
+
+    private func option(_ label: String, _ value: RSVP) -> some View {
+        let on = selected == value
+        return Button {
             if value == .declined {
                 if store.rsvp != .declined { askDecline = true }
             } else {
                 askDecline = false
                 Task { await store.setRSVP(value) }
             }
+        } label: {
+            Text(label)
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(on ? Theme.ink : Theme.sand)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background {
+                    if on {
+                        Capsule()
+                            .fill(LinearGradient(colors: [.white, Theme.paper], startPoint: .top, endPoint: .bottom))
+                            .overlay(alignment: .bottom) {
+                                Capsule().strokeBorder(Theme.sand, lineWidth: 1.5).mask(
+                                    LinearGradient(colors: [.clear, .black], startPoint: .center, endPoint: .bottom))
+                            }
+                            .shadow(color: .black.opacity(0.5), radius: 5, y: 4)
+                            .matchedGeometryEffect(id: "pute", in: ns)
+                    }
+                }
+                .contentShape(Capsule())
         }
-        .font(.system(size: 14, weight: .semibold))
-        .frame(maxWidth: .infinity, minHeight: 44)
-        .background(on ? Theme.cream : Theme.cream.opacity(0.14))
-        .foregroundStyle(on ? Theme.ink : Theme.cream)
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+// MARK: - 3D-byggeklosser
+
+/// Stor «50» som ser preget inn i papiret.
+struct EmbossedFifty: View {
+    var body: some View {
+        Text("50")
+            .font(.system(size: 104, weight: .black, design: .serif))
+            .foregroundStyle(Theme.paperDark)
+            .shadow(color: .white, radius: 0, x: -1, y: -1)
+            .shadow(color: Theme.sand, radius: 0, x: 1.5, y: 1.5)
+            .shadow(color: Theme.ink.opacity(0.22), radius: 6, x: 3, y: 4)
+            .frame(height: 84)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Rødt lakksegl med en preget «F».
+struct WaxSeal: View {
+    var body: some View {
+        ZStack {
+            Circle().fill(Theme.redDark).frame(width: 80, height: 80)
+            Circle()
+                .fill(RadialGradient(colors: [Theme.redLight, Theme.red, Theme.redDark],
+                                     center: UnitPoint(x: 0.35, y: 0.3), startRadius: 2, endRadius: 40))
+                .frame(width: 70, height: 70)
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 1).blur(radius: 1))
+            Text("F")
+                .font(.system(size: 30, weight: .black, design: .serif).italic())
+                .foregroundStyle(Theme.redDark)
+                .shadow(color: .white.opacity(0.35), radius: 0, y: 1)
+                .shadow(color: .black.opacity(0.4), radius: 0, y: -1)
+        }
+        .rotationEffect(.degrees(-12))
+        .shadow(color: .black.opacity(0.45), radius: 9, y: 8)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Vinylplate tegnet med ringer.
+struct VinylDisc: View {
+    var size: CGFloat = 130
+    var body: some View {
+        ZStack {
+            Circle().fill(Color(white: 0.08))
+            ForEach(0..<5) { i in
+                Circle().stroke(Color.white.opacity(0.07), lineWidth: 1)
+                    .padding(size * (0.08 + CGFloat(i) * 0.05))
+            }
+            Circle().fill(Theme.sand).frame(width: size * 0.28)
+            Circle().fill(Theme.cream).frame(width: size * 0.07)
+        }
+        .frame(width: size, height: size)
+        .shadow(color: .black.opacity(0.5), radius: 8, x: -5, y: -5)
+        .accessibilityHidden(true)
+    }
+}
+
+struct FestlistaTile: View {
+    var body: some View {
+        VStack(alignment: .leading) {
+            Text("FESTLISTA").font(.system(size: 11, weight: .medium)).tracking(3)
+                .foregroundStyle(Theme.blush)
+            Spacer()
+            Text("Ønsk deg en sang").font(Theme.title(22)).frame(maxWidth: 120, alignment: .leading)
+        }
+        .foregroundStyle(Theme.cream)
+        .padding(18)
+        .frame(width: 200, height: 200, alignment: .leading)
+        .background(alignment: .bottomTrailing) {
+            VinylDisc().offset(x: 40, y: 40)
+        }
+        .background {
+            LinearGradient(colors: [Theme.redLight, Theme.red, Theme.redDark],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .bevel(cornerRadius: 22, light: 0.25)
+        .shadow(color: Theme.red.opacity(0.55), radius: 12, y: 12)
+    }
+}
+
+struct FeatureTile: View {
+    let icon: String
+    let title: String
+    let subtitle: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Image(systemName: icon).font(.system(size: 26)).foregroundStyle(Theme.red)
+            Spacer()
+            Text(title).font(Theme.title(19))
+            Text(subtitle).font(.system(size: 12)).foregroundStyle(Theme.brown).lineLimit(2)
+        }
+        .foregroundStyle(Theme.ink)
+        .padding(18)
+        .frame(width: 150, height: 200, alignment: .leading)
+        .background(LinearGradient(colors: [Theme.card, Theme.paper], startPoint: .top, endPoint: .bottom))
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .bevel(cornerRadius: 22, light: 1, dark: Theme.paperDark)
+        .shadow(color: Theme.ink.opacity(0.3), radius: 10, y: 10)
+    }
+}
+
+/// Beskjed fra verten som en lapp festet med en rød nål.
+struct PinnedNote: View {
+    let time: String
+    let text: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Siste beskjed fra Fredrik · \(time)")
+                .font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.red)
+            Text("«\(text)»").font(Theme.title(17).italic()).lineSpacing(3)
+        }
+        .padding(.horizontal, 18).padding(.top, 22).padding(.bottom, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.card,
+                    in: UnevenRoundedRectangle(topLeadingRadius: 4, bottomLeadingRadius: 20,
+                                               bottomTrailingRadius: 20, topTrailingRadius: 20, style: .continuous))
+        .overlay(UnevenRoundedRectangle(topLeadingRadius: 4, bottomLeadingRadius: 20,
+                                        bottomTrailingRadius: 20, topTrailingRadius: 20, style: .continuous)
+            .stroke(Theme.line, lineWidth: 1))
+        .shadow(color: Theme.ink.opacity(0.2), radius: 8, y: 6)
+        .overlay(alignment: .topLeading) {
+            Circle()
+                .fill(RadialGradient(colors: [Theme.redLight, Theme.red, Theme.redDark],
+                                     center: UnitPoint(x: 0.35, y: 0.3), startRadius: 1, endRadius: 10))
+                .frame(width: 18, height: 18)
+                .shadow(color: .black.opacity(0.35), radius: 2, y: 3)
+                .offset(x: 18, y: -9)
+        }
+    }
+}
+
+struct RaisedButton: ButtonStyle {
+    var color: Color = Theme.ink
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundStyle(Theme.cream)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(color, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .bevel(cornerRadius: 14, light: 0.25)
+            .shadow(color: color.opacity(0.5), radius: configuration.isPressed ? 2 : 8,
+                    y: configuration.isPressed ? 1 : 6)
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+    }
+}
+
+extension View {
+    /// Lys kant øverst og mørk kant nederst, så flaten ser hevet ut.
+    func bevel(cornerRadius: CGFloat, light: Double = 0.2, dark: Color = .black.opacity(0.3)) -> some View {
+        overlay {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .strokeBorder(LinearGradient(colors: [.white.opacity(light), .clear, .clear, dark],
+                                             startPoint: .top, endPoint: .bottom), lineWidth: 2)
+        }
+    }
+
+    /// Lyst, hevet kort i papirfarge.
+    func bevelCard() -> some View {
+        padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(LinearGradient(colors: [Theme.card, Theme.paper], startPoint: .top, endPoint: .bottom),
+                        in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .bevel(cornerRadius: 20, light: 1, dark: Theme.paperDark)
+            .shadow(color: Theme.ink.opacity(0.22), radius: 10, y: 8)
+    }
+
+    /// Kortene i karusellen vippes litt i 3D når de glir inn og ut av skjermen.
+    func tilt() -> some View {
+        scrollTransition(.interactive, axis: .horizontal) { content, phase in
+            content
+                .rotation3DEffect(.degrees(phase.value * -14), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
+                .scaleEffect(1 - abs(phase.value) * 0.06)
+        }
     }
 }
 
@@ -147,7 +568,7 @@ struct MessageHostCard: View {
             if writing {
                 Text("MELDING TIL FREDRIK").font(Theme.title(18)).tracking(1)
                 TextField("Skriv til Fredrik …", text: $text, axis: .vertical)
-                    .lineLimit(3...6).padding(10).background(Color.white).overlay(Rectangle().stroke(Theme.line))
+                    .lineLimit(3...6).padding(10).background(Color.white, in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
                 HStack {
                     Button("Send") {
                         Task {
@@ -175,6 +596,6 @@ struct MessageHostCard: View {
                 }
             }
         }
-        .card()
+        .bevelCard()
     }
 }
