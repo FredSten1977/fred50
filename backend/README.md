@@ -21,5 +21,11 @@ npm run typecheck && npm test
 | `GET/POST /broadcasts` | Beskjed fra verten til alle (push) |
 | `GET/POST/DELETE /guests` | Verten lager gjester, som får hver sin kode |
 | `POST /devices` | Registrerer iPhonen for push |
+| `GET/POST /speeches`, `DELETE /speeches/:id` | «Hold en tale»: gjesten melder seg på eller trekker seg |
+| `POST /speeches/:id/decision`, `/:id/edit`, `/speeches/order` | Toastmaster godkjenner, endrer tid og setter rekkefølgen |
+| `POST /speeches/next`, `/stop`, `/reset` | Festkvelden: start neste tale, stopp, eller nullstill etter prøvekjøring |
+| `POST /guests/:id/toastmaster` | Verten velger toastmaster |
+
+Hvem som taler, er en overraskelse: gjestene ser bare sin egen påmelding og hvem som taler akkurat nå. Verten ser navn og antall. Toastmaster ser alt.
 
 Push bruker APNs-nøkkelen «Fredrik 50 push» (ID i wrangler.toml). Innholdet i .p8-filen ligger som GitHub-hemmeligheten `APNS_KEY`.
