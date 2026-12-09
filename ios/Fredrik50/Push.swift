@@ -18,8 +18,27 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         print("Push ikke tilgjengelig: \(error.localizedDescription)")
     }
 
+    /// Trykk på et varsel: åpne riktig sted i appen.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        let tab = response.notification.request.content.userInfo["tab"] as? String
+        await MainActor.run {
+            guard let store else { return }
+            switch tab {
+            case "messages":
+                store.selectedTab = .home
+                store.openMessages = true
+            case "inbox", "approve":
+                if store.isHost { store.selectedTab = .last }
+            default: break
+            }
+        }
+    }
+
     /// Vis varselet også når appen er åpen.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        if notification.request.content.userInfo["tab"] as? String == "messages" {
+            await store?.loadMessages()
+        }
         [.banner, .sound, .list]
     }
 }
