@@ -252,6 +252,20 @@ describe("wall og minner", () => {
     const ola = await app.login(OLA);
     expect((await app.call("DELETE", `/memories/${m.json.memory.id}`, { token: ola })).status).toBe(403);
   });
+
+  it("lagrer minner uten årstall og legger dem sist", async () => {
+    const kari = await app.login(KARI);
+    const u = await app.call("POST", "/memories", { token: kari, body: { year: null, text: "Husker ikke året" } });
+    expect(u.status).toBe(200);
+    expect(u.json.memory).toMatchObject({ year: null, text: "Husker ikke året" });
+    const v = await app.call("POST", "/memories", { token: kari, body: { text: "Uten år-felt" } });
+    expect(v.json.memory.year).toBeNull();
+    await app.call("POST", "/memories", { token: kari, body: { year: 2001, text: "Med år" } });
+    const list = (await app.call("GET", "/memories", { token: kari })).json.memories as { year: number | null }[];
+    const firstNull = list.findIndex((m) => m.year === null);
+    expect(firstNull).toBeGreaterThan(-1);
+    expect(list.slice(firstNull).every((m) => m.year === null)).toBe(true);
+  });
 });
 
 describe("verten", () => {

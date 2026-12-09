@@ -1,4 +1,4 @@
-// Wall (tekst, bilder og video) og Minner (bilde og tekst fra et år gjesten velger).
+// Wall (tekst, bilder og video) og Minner (bilde og tekst fra et år gjesten velger, eller uten årstall).
 
 import { type Ctx, type Route, HttpError, body, newToken, now, requireMe, text } from "./util";
 
@@ -135,7 +135,7 @@ export const socialRoutes: Route[] = [
     async (ctx) => {
       const me = requireMe(ctx);
       const r = await ctx.env.DB.prepare(
-        "SELECT m.*, g.name AS author FROM memories m JOIN guests g ON g.id = m.guest_id ORDER BY m.year, m.created_at",
+        "SELECT m.*, g.name AS author FROM memories m JOIN guests g ON g.id = m.guest_id ORDER BY m.year IS NULL, m.year, m.created_at",
       ).all<Record<string, unknown>>();
       return {
         first_year: FIRST_YEAR,
@@ -149,9 +149,11 @@ export const socialRoutes: Route[] = [
     "/memories",
     async (ctx) => {
       const me = requireMe(ctx);
-      const b = await body<{ year?: number; text?: string; media_key?: string }>(ctx.req);
-      const year = Number(b.year);
-      if (!Number.isInteger(year) || year < FIRST_YEAR || year > LAST_YEAR) throw new HttpError(400, `Velg et år mellom ${FIRST_YEAR} og ${LAST_YEAR}`);
+      const b = await body<{ year?: number | null; text?: string; media_key?: string }>(ctx.req);
+      // Uten årstall (null eller utelatt) er lov. Da vises minnet bare under «Alle».
+      const year = b.year === undefined || b.year === null ? null : Number(b.year);
+      if (year !== null && (!Number.isInteger(year) || year < FIRST_YEAR || year > LAST_YEAR))
+        throw new HttpError(400, `Velg et år mellom ${FIRST_YEAR} og ${LAST_YEAR}, eller ingen årstall`);
       const media = await mediaRef(ctx, b.media_key);
       const t = text(b.text, "Tekst", 2000, !media);
       const m = await ctx.env.DB.prepare("INSERT INTO memories (guest_id, year, text, media_key, media_type, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING *")
