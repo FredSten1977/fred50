@@ -12,7 +12,7 @@ struct MemoriesView: View {
 
     var body: some View {
         Screen(title: "Minner", eyebrow: "50 år med Fredrik") {
-            Text("Bilder og historier fra Fredriks 50 år. Velg året minnet er fra, eller «Uten årstall» hvis du ikke husker.")
+            Text("Bilder, videoer og historier fra Fredriks 50 år. Velg året minnet er fra, eller «Uten årstall» hvis du ikke husker.")
                 .font(.system(size: 15)).foregroundStyle(Theme.muted)
 
             if adding {
@@ -23,11 +23,11 @@ struct MemoriesView: View {
                         ForEach(allYears, id: \.self) { Text(String($0)).tag(Int?.some($0)) }
                     }
                     .pickerStyle(.wheel).frame(height: 110)
-                    MediaPickerField(media: $media, allowVideo: false)
+                    MediaPickerField(media: $media)
                     TextField(year.map { "Hva husker du fra \(String($0))?" } ?? "Hva husker du?", text: $newText, axis: .vertical).lineLimit(3...6)
                         .field(padding: 10)
                     HStack {
-                        Button(saving ? "Lagrer …" : "Legg til") {
+                        Button(saving ? (media?.isVideo == true ? "Laster opp video …" : "Lagrer …") : "Legg til") {
                             saving = true
                             Task {
                                 if await store.addMemory(year: year, text: newText, media: media) {
@@ -42,7 +42,7 @@ struct MemoriesView: View {
                     }
                 }.card()
             } else {
-                Button("Legg til bilde og tekst") { adding = true }.buttonStyle(PrimaryButton(color: Theme.red))
+                Button("Legg til bilde, video og tekst") { adding = true }.buttonStyle(PrimaryButton(color: Theme.red))
             }
 
             let years = Array(Set(store.memories.compactMap(\.year))).sorted()
@@ -72,10 +72,11 @@ struct MemoriesView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         if let y = m.year {
                             Text(String(y)).font(Theme.title(40)).foregroundStyle(Theme.cream).shadow(radius: 4).padding(12)
+                                .allowsHitTesting(false)  // så avspillingsknappene på video kan trykkes
                         }
                     }
-                    if store.isHost, m.mediaType == "image", let path = m.mediaUrl {
-                        OriginalDownloadButton(path: path)
+                    if store.isHost, let path = m.mediaUrl {
+                        OriginalDownloadButton(path: path, isVideo: m.mediaType == "video")
                     }
                     if !m.text.isEmpty { Text(m.text).font(.system(size: 16)) }
                     Text(m.author).font(.system(size: 13)).foregroundStyle(Theme.muted)
