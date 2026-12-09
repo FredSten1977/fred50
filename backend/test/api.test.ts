@@ -4,6 +4,11 @@ import { type TestApp, createApp } from "./helpers/worker";
 const HOST = "5050";
 const KARI = "2404";
 const OLA = "1111";
+
+/** Testgjester (kodene i migreringen er ekte gjester). */
+function seedGuests(app: TestApp) {
+  app.sql.exec(`INSERT INTO guests (code, name, plus_one, created_at) VALUES ('${KARI}', 'Kari Nordmann', 1, 'x'), ('${OLA}', 'Ola Hansen', 0, 'x')`);
+}
 const TRACK_ID = "4uLU6hMCjMI75M1A2tKUQC";
 
 function spotifyTrack(id = TRACK_ID) {
@@ -20,6 +25,7 @@ function spotifyTrack(id = TRACK_ID) {
 let app: TestApp;
 beforeEach(() => {
   app = createApp({ SPOTIFY_CLIENT_ID: "id", SPOTIFY_CLIENT_SECRET: "secret" });
+  seedGuests(app);
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {

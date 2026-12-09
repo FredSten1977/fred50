@@ -82,8 +82,8 @@ CREATE TABLE broadcasts (
   created_at TEXT NOT NULL
 );
 
--- Verten og testgjestene fra TestFlight-prototypen.
+-- Verten og de første testerne. Flere gjester legger verten inn i appen.
 INSERT INTO guests (code, name, plus_one, is_host, rsvp, created_at) VALUES
   ('5050', 'Fredrik', 0, 1, 'coming', '2026-12-09T00:00:00Z'),
-  ('2404', 'Kari Nordmann', 1, 0, 'pending', '2026-12-09T00:00:00Z'),
-  ('1111', 'Ola Hansen', 0, 0, 'pending', '2026-12-09T00:00:00Z');
+  ('4763', 'Veronica Falch', 0, 0, 'pending', '2026-12-09T00:00:00Z'),
+  ('3816', 'Christian Stenseng', 0, 0, 'pending', '2026-12-09T00:00:00Z');
