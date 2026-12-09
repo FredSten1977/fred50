@@ -130,6 +130,39 @@ describe("meldinger til verten", () => {
   });
 });
 
+describe("hilsener til Fredrik", () => {
+  it("gjesten ser bare sin egen hilsen og kan skrive den om", async () => {
+    const kari = await app.login(KARI);
+    const ola = await app.login(OLA);
+    expect((await app.call("GET", "/greetings/mine", { token: kari })).json.greeting).toBeNull();
+    await app.call("POST", "/greetings/mine", { token: kari, body: { text: "Kjære Fredrik ..." } });
+    const r = await app.call("POST", "/greetings/mine", { token: kari, body: { text: "Kjære Fredrik, gratulerer!" } });
+    expect(r.status).toBe(200);
+    expect((await app.call("GET", "/greetings/mine", { token: kari })).json.greeting.text).toBe("Kjære Fredrik, gratulerer!");
+    expect((await app.call("GET", "/greetings/mine", { token: ola })).json.greeting).toBeNull();
+    expect((await app.call("POST", "/greetings/mine", { token: ola, body: { text: "  " } })).status).toBe(400);
+  });
+  it("bare verten kan lese hilsenboken", async () => {
+    const kari = await app.login(KARI);
+    const ola = await app.login(OLA);
+    await app.call("POST", "/greetings/mine", { token: kari, body: { text: "Fra Kari" } });
+    await app.call("POST", "/greetings/mine", { token: ola, body: { text: "Fra Ola" } });
+    expect((await app.call("GET", "/greetings", { token: kari })).status).toBe(403);
+    expect((await app.call("GET", "/greetings")).status).toBe(401);
+    const book = await app.call("GET", "/greetings", { token: await app.login(HOST) });
+    expect(book.json.greetings.map((g: { guest_name: string; text: string }) => [g.guest_name, g.text])).toEqual([
+      ["Kari Nordmann", "Fra Kari"],
+      ["Ola Hansen", "Fra Ola"],
+    ]);
+  });
+  it("en gjest kan trekke hilsenen sin", async () => {
+    const kari = await app.login(KARI);
+    await app.call("POST", "/greetings/mine", { token: kari, body: { text: "Fra Kari" } });
+    await app.call("DELETE", "/greetings/mine", { token: kari });
+    expect((await app.call("GET", "/greetings", { token: await app.login(HOST) })).json.greetings).toHaveLength(0);
+  });
+});
+
 describe("låtforslag", () => {
   it("søker i Spotify", async () => {
     const kari = await app.login(KARI);
