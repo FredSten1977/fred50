@@ -62,18 +62,39 @@ struct Screen<Content: View>: View {
     let title: String
     @ViewBuilder var content: Content
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Heading(text: title)
-                    content
-                }
-                .padding(20)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Heading(text: title)
+                content
             }
-            .background(Theme.cream.ignoresSafeArea())
-            .foregroundStyle(Theme.ink)
+            .padding(20)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Theme.cream.ignoresSafeArea())
+        .foregroundStyle(Theme.ink)
+    }
+}
+
+/// Hver fane får én egen NavigationStack, og tastaturet får en «Ferdig»-knapp,
+/// så tastaturet aldri blir liggende over fanemenyen.
+struct TabRoot<Content: View>: View {
+    @ViewBuilder var content: Content
+    var body: some View {
+        NavigationStack {
+            content
+                .toolbar(.hidden, for: .navigationBar)
+                .toolbar {
+                    ToolbarItemGroup(placement: .keyboard) {
+                        Spacer()
+                        Button("Ferdig") { hideKeyboard() }
+                    }
+                }
         }
     }
+}
+
+func hideKeyboard() {
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
 }
 
 struct Stamp: View {

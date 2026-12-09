@@ -55,6 +55,8 @@ struct HostMessage: Identifiable {
     var kind: String   // "Avmelding" / "Beskjed"
 }
 
+enum AppTab: Hashable { case home, songs, memories, wall, last }
+
 /// Prototype store: example data, kept on the phone. A shared backend replaces this later.
 @MainActor
 final class Store: ObservableObject {
@@ -65,6 +67,7 @@ final class Store: ObservableObject {
         Guest(code: "5050", name: "Fredrik", plusOne: false, isHost: true)
     ]
 
+    @Published var selectedTab: AppTab = .home
     @Published var guest: Guest?
     @Published var envelopeOpened = false
     @Published var rsvp: RSVP = .coming
@@ -113,6 +116,7 @@ final class Store: ObservableObject {
         UserDefaults.standard.removeObject(forKey: key)
         guest = nil
         envelopeOpened = false
+        selectedTab = .home
     }
 
     func suggest(title: String, artist: String) {
