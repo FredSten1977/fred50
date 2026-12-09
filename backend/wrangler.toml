@@ -1,0 +1,33 @@
+name = "fred50-api"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+[vars]
+# Spotify-appen «Fredrik 50» (Client ID er ikke hemmelig).
+SPOTIFY_CLIENT_ID = "5fd69f81f1d640aca7723d56edf4d31d"
+APNS_TEAM_ID = "F2UZ6AQA9R"
+APNS_TOPIC = "no.fredrik50.app"
+
+# Hemmeligheter (settes av deploy fra GitHub-hemmelighetene, eller med
+# npx wrangler secret put NAVN): SPOTIFY_CLIENT_SECRET, APNS_KEY, APNS_KEY_ID.
+# Lokalt: legg dem i .dev.vars.
+
+[[d1_databases]]
+binding = "DB"
+database_name = "fred50"
+database_id = "493680d7-895a-4a8d-8f7e-33f8a1e82bdd"
+migrations_dir = "migrations"
+
+# Bilder og video fra Wall og Minner.
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "fred50-media"
+
+# Maks 10 innloggingsforsøk per IP per minutt (kodene er bare 4 sifre).
+[[ratelimits]]
+name = "AUTH_LIMITER"
+namespace_id = "5050"
+
+  [ratelimits.simple]
+  limit = 10
+  period = 60
