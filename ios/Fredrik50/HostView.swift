@@ -99,6 +99,7 @@ struct BroadcastView: View {
 
 struct ApproveView: View {
     @EnvironmentObject var store: Store
+    @State private var listening: Song?
     var body: some View {
         Screen(title: "Godkjenn låter") {
             let pending = store.songs.pending
@@ -107,6 +108,8 @@ struct ApproveView: View {
             ForEach(pending) { s in
                 VStack(alignment: .leading, spacing: 10) {
                     SongRow(song: s)
+                    Button { listening = s } label: { Label("Lytt på låten", systemImage: "headphones") }
+                        .buttonStyle(OutlineButton())
                     HStack(spacing: 6) {
                         ForEach(SongList.allCases) { l in
                             Button(l.short) { Task { await store.decide(s, list: l) } }
@@ -119,6 +122,9 @@ struct ApproveView: View {
         }
         .task { await store.loadSongs() }
         .refreshable { await store.loadSongs() }
+        .sheet(item: $listening) { s in
+            SpotifyPreviewSheet(spotifyId: s.spotifyId, title: s.title, artist: s.artist)
+        }
     }
 }
 
