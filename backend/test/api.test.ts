@@ -114,6 +114,109 @@ describe("låtforslag", () => {
   });
 });
 
+describe("Spotify-spillelister", () => {
+  const calls: { method: string; url: string; body: any }[] = [];
+  beforeEach(() => {
+    calls.length = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const method = init?.method ?? "GET";
+        const body = typeof init?.body === "string" && init.body.startsWith("{") ? JSON.parse(init.body) : init?.body;
+        calls.push({ method, url, body });
+        if (url.startsWith("https://accounts.spotify.com/api/token")) {
+          return Response.json({ access_token: "user-token", refresh_token: "refresh", expires_in: 3600 });
+        }
+        if (url.endsWith("/v1/me")) return Response.json({ id: "fred", display_name: "Fred" });
+        if (url.includes("/v1/tracks/")) return Response.json(spotifyTrack(url.split("/v1/tracks/")[1].split("?")[0]));
+        if (url.includes("/items")) return Response.json({ snapshot_id: "s" });
+        if (url.includes("/v1/playlists/")) return Response.json({ name: "Fred50", public: true, collaborative: false, owner: { id: "fred" } });
+        throw new Error(`Uventet fetch ${url}`);
+      }),
+    );
+  });
+
+  async function connect(host: string) {
+    const c = await app.call("POST", "/spotify/connect", { token: host });
+    expect(c.status).toBe(200);
+    const auth = new URL(c.json.url);
+    expect(auth.searchParams.get("scope")).toContain("playlist-modify-public");
+    expect(auth.searchParams.get("redirect_uri")).toBe("https://api.test/spotify/callback");
+    const state = auth.searchParams.get("state")!;
+    const res = await app.call("GET", `/spotify/callback?code=abc&state=${state}`);
+    expect(res.status).toBe(200);
+    return state;
+  }
+
+  it("bare verten kan koble til og synke, og refresh token gis aldri ut", async () => {
+    const kari = await app.login(KARI);
+    expect((await app.call("POST", "/spotify/connect", { token: kari })).status).toBe(403);
+    expect((await app.call("POST", "/spotify/sync", { token: kari })).status).toBe(403);
+    expect((await app.call("GET", "/spotify/status", { token: kari })).status).toBe(403);
+    // Callback uten gyldig state (f.eks. en gjest som prøver å koble til sin egen konto) avvises.
+    expect((await app.call("GET", "/spotify/callback?code=abc&state=feil")).status).toBe(400);
+    expect(app.sql.prepare("SELECT COUNT(*) AS n FROM spotify_auth").get()).toMatchObject({ n: 0 });
+
+    const host = await app.login(HOST);
+    const state = await connect(host);
+    expect(app.sql.prepare("SELECT spotify_user FROM spotify_auth").get()).toMatchObject({ spotify_user: "fred" });
+    // Samme state kan ikke brukes to ganger.
+    expect((await app.call("GET", `/spotify/callback?code=abc&state=${state}`)).status).toBe(400);
+    expect(JSON.stringify((await app.call("GET", "/songs", { token: kari })).json)).not.toContain("refresh");
+  });
+
+  it("godkjent låt legges i riktig liste, flyttes og tas ut ved avvisning", async () => {
+    const kari = await app.login(KARI);
+    const host = await app.login(HOST);
+    await connect(host);
+    const s = await app.call("POST", "/songs", { token: kari, body: { spotify_id: TRACK_ID } });
+    const id = s.json.song.id;
+    const uri = `spotify:track:${TRACK_ID}`;
+
+    const d = await app.call("POST", `/songs/${id}/decision`, { token: host, body: { list: "late" } });
+    expect(d.json.spotify).toMatchObject({ ok: true, added: 1 });
+    expect(calls.filter((c) => c.url.includes("/items"))).toEqual([
+      { method: "POST", url: "https://api.spotify.com/v1/playlists/5Ejcjv1g4rhinejXI1grNs/items", body: { uris: [uri] } },
+    ]);
+    expect(calls.at(-1)!.url).toContain("/items");
+
+    // Samme valg på nytt gir ikke duplikat.
+    calls.length = 0;
+    await app.call("POST", `/songs/${id}/decision`, { token: host, body: { list: "late" } });
+    expect(calls.filter((c) => c.url.includes("/items"))).toHaveLength(0);
+
+    // Flytt til DJ set.
+    await app.call("POST", `/songs/${id}/decision`, { token: host, body: { list: "dj" } });
+    expect(calls.filter((c) => c.url.includes("/items")).map((c) => [c.method, c.url.split("/playlists/")[1]])).toEqual([
+      ["DELETE", "5Ejcjv1g4rhinejXI1grNs/items"],
+      ["POST", "7bseuB2jDFZwudh2sJ1g0r/items"],
+    ]);
+
+    // Avvis: tas ut av listen.
+    calls.length = 0;
+    await app.call("POST", `/songs/${id}/decision`, { token: host, body: { list: null } });
+    expect(calls.filter((c) => c.url.includes("/items"))).toEqual([
+      { method: "DELETE", url: "https://api.spotify.com/v1/playlists/7bseuB2jDFZwudh2sJ1g0r/items", body: { items: [{ uri }] } },
+    ]);
+  });
+
+  it("låter godkjent før tilkobling legges inn når Spotify kobles til", async () => {
+    const kari = await app.login(KARI);
+    const host = await app.login(HOST);
+    const s = await app.call("POST", "/songs", { token: kari, body: { spotify_id: TRACK_ID } });
+    const d = await app.call("POST", `/songs/${s.json.song.id}/decision`, { token: host, body: { list: "early" } });
+    expect(d.status).toBe(200);
+    expect(d.json.spotify).toMatchObject({ ok: false, error: "Spotify er ikke koblet til ennå" });
+    expect((await app.call("GET", "/spotify/status", { token: host })).json).toMatchObject({ connected: false, waiting: 1 });
+
+    await connect(host);
+    expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/playlists/6XAdE8Ar93M129mgEzJfVp/items"))).toBe(true);
+    const status = (await app.call("GET", "/spotify/status", { token: host })).json;
+    expect(status).toMatchObject({ connected: true, spotify_user: "fred", waiting: 0 });
+    expect(status.playlists[0]).toMatchObject({ list: "early", collaborative: false, owned: true });
+  });
+});
+
 describe("wall og minner", () => {
   it("poster bilde på wallen og liker det", async () => {
     const kari = await app.login(KARI);
