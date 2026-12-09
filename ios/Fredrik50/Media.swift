@@ -1,4 +1,5 @@
 import AVKit
+import Photos
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -112,5 +113,62 @@ private struct VideoBox: View {
         VideoPlayer(player: player)
             .onAppear { if player == nil { player = AVPlayer(url: url) } }
             .onDisappear { player?.pause() }
+    }
+}
+
+/// Bare for verten: lagrer originalbildet fra serveren i Bilder.
+/// Årstallet på kortet er bare tegnet oppå i appen, så filen som lagres har ikke vannmerke.
+struct OriginalDownloadButton: View {
+    let path: String
+    @State private var state: SaveState = .idle
+    enum SaveState { case idle, saving, saved, failed(String) }
+
+    var body: some View {
+        Button {
+            Task { await save() }
+        } label: {
+            Label(label, systemImage: icon)
+                .font(.system(size: 14, weight: .semibold))
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .overlay(Rectangle().stroke(Theme.ink))
+                .foregroundStyle(Theme.ink)
+        }
+        .disabled({ if case .saving = state { return true }; return false }())
+    }
+
+    private var label: String {
+        switch state {
+        case .idle: "Last ned original"
+        case .saving: "Lagrer …"
+        case .saved: "Lagret i Bilder"
+        case .failed(let msg): msg
+        }
+    }
+
+    private var icon: String {
+        switch state {
+        case .saved: "checkmark"
+        case .failed: "exclamationmark.triangle"
+        default: "square.and.arrow.down"
+        }
+    }
+
+    private func save() async {
+        guard let url = API.shared.url(path) else { return }
+        state = .saving
+        do {
+            let (data, response) = try await URLSession.shared.data(from: url)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { state = .failed("Fant ikke bildet"); return }
+            let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+            guard status == .authorized || status == .limited else {
+                state = .failed("Gi tilgang til Bilder i Innstillinger"); return
+            }
+            try await PHPhotoLibrary.shared().performChanges {
+                PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
+            }
+            state = .saved
+        } catch {
+            state = .failed("Kunne ikke lagre. Prøv igjen.")
+        }
     }
 }
