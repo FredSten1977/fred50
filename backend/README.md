@@ -11,7 +11,7 @@ npm run typecheck && npm test
 | Endepunkt | Hva |
 |---|---|
 | `POST /login` `{code}` | Firesifret kode → token (lagres i appen, så gjesten er logget inn videre) |
-| `POST /rsvp` | `coming` / `maybe` / `declined` (avmelding krever melding til Fredrik) |
+| `POST /rsvp` | `coming` / `declined` (avmelding krever melding til Fredrik) |
 | `GET /spotify/search?q=` | Ekte Spotify-låter (bare enkeltlåter) |
 | `GET/POST /songs`, `POST /songs/:id/decision` | Forslag → verten legger i `early`, `late`, `dj` eller avviser |
 | `POST /media` | Rå bilde/video (JPEG, PNG, HEIC, MP4, MOV) → `key` |

@@ -63,6 +63,13 @@ describe("svar", () => {
     const inbox = await app.call("GET", "/messages", { token: host });
     expect(inbox.json.messages[0]).toMatchObject({ kind: "decline", text: "Er i Bergen, beklager!", guest_name: "Kari Nordmann" });
   });
+
+  it("«kanskje» er ikke lenger et gyldig svar", async () => {
+    const kari = await app.login(KARI);
+    expect((await app.call("POST", "/rsvp", { token: kari, body: { status: "maybe" } })).status).toBe(400);
+    const ok = await app.call("POST", "/rsvp", { token: kari, body: { status: "coming" } });
+    expect(ok.json.guest.rsvp).toBe("coming");
+  });
 });
 
 describe("meldinger til verten", () => {
