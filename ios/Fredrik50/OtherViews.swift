@@ -177,11 +177,13 @@ struct InfoView: View {
             }.card()
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                 tile("Engangskamera", "27 bilder hver. Fremkalles søndag kl. 12.")
-                tile("Hold en tale", "Meld deg på en tidsluke hos toastmaster.")
+                NavigationLink { SpeechSignupView() } label: {
+                    tile("Hold en tale", "Meld deg på hos toastmaster. Hvem som taler, er en overraskelse.")
+                }.foregroundStyle(Theme.ink)
                 tile("Tidskapsel", "Skriv et brev Fredrik åpner når han fyller 60.")
                 tile("Kom deg hjem", "Del taxi med andre som skal samme vei.")
             }
-            Text("Disse fire kommer i en senere versjon.").font(.caption).foregroundStyle(Theme.muted)
+            Text("Engangskamera, tidskapsel og taxi kommer i en senere versjon.").font(.caption).foregroundStyle(Theme.muted)
         }
     }
     private func tile(_ h: String, _ b: String) -> some View {

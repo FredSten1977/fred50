@@ -13,6 +13,9 @@ struct HostView: View {
             NavigationLink { ApproveView() } label: {
                 hostRow("Godkjenn låter", store.songs.pending.isEmpty ? "Velg Early, Sen eller DJ set" : "\(store.songs.pending.count) venter", "checkmark.seal")
             }
+            NavigationLink { HostSpeechesView() } label: {
+                hostRow("Taler", speechSummary, "mic")
+            }
             NavigationLink { InboxView() } label: {
                 let unread = store.messages.filter { $0.isRead == 0 }.count
                 hostRow("Meldinger til deg", unread == 0 ? "Avmeldinger og meldinger" : "\(unread) nye", "tray")
@@ -24,13 +27,21 @@ struct HostView: View {
             await store.loadGuests()
             await store.loadSongs()
             await store.loadMessages()
+            await store.loadSpeeches()
         }
         .refreshable {
+            await store.loadSpeeches()
             await store.loadGuests()
             await store.loadSongs()
             await store.loadMessages()
         }
     }
+    private var speechSummary: String {
+        guard let s = store.speeches else { return "Påmelding og toastmaster" }
+        let waiting = s.pendingCount > 0 ? " · \(s.pendingCount) venter" : ""
+        return "\(s.program.count) på kjøreplanen" + waiting
+    }
+
     private func hostRow(_ t: String, _ s: String, _ icon: String) -> some View {
         HStack(spacing: 14) {
             Image(systemName: icon).font(.title2).foregroundStyle(Theme.red).frame(width: 32)

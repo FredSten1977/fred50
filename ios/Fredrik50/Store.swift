@@ -8,6 +8,7 @@ struct Guest: Codable, Equatable, Identifiable {
     let isHost: Bool
     var rsvp: String
     var code: String?
+    var isToastmaster: Bool?
     var firstName: String { name.components(separatedBy: " ").first ?? name }
 }
 
@@ -126,6 +127,9 @@ final class Store: ObservableObject {
     @Published var messages: [HostMessage] = []
     @Published var broadcasts: [Broadcast] = []
     @Published var guests: [Guest] = []
+    @Published var speeches: SpeechState?
+    /// Serverens klokke minus telefonens, så nedtellingen stemmer selv om klokkene er litt ulike.
+    @Published var clockOffset: TimeInterval = 0
     @Published var error: String?
 
     private let api = API.shared
@@ -142,6 +146,7 @@ final class Store: ObservableObject {
     }
 
     var isHost: Bool { guest?.isHost ?? false }
+    var isToastmaster: Bool { guest?.isToastmaster ?? false }
     var rsvp: RSVP { RSVP(rawValue: guest?.rsvp ?? "") ?? .coming }
 
     private func save(_ g: Guest) {
@@ -313,6 +318,57 @@ final class Store: ObservableObject {
         }
         await loadGuests()
         return created
+    }
+
+    // MARK: Hold en tale
+
+    func loadSpeeches() async {
+        do { apply(try await api.request("GET", "/speeches")) } catch {}
+    }
+
+    private func apply(_ s: SpeechState) {
+        speeches = s
+        if let server = ISO8601DateFormatter().date(from: s.now) { clockOffset = server.timeIntervalSinceNow }
+    }
+
+    /// Kaller et tale-endepunkt som svarer med hele tilstanden.
+    @discardableResult
+    private func speechCall(_ method: String, _ path: String, body: [String: Any]? = nil) async -> Bool {
+        await run { apply(try await api.request(method, path, body: body)) }
+    }
+
+    func signUpSpeech(coSpeakers: String, relation: String, minutes: Int, part: SpeechPart, note: String) async -> Bool {
+        await speechCall("POST", "/speeches", body: [
+            "co_speakers": coSpeakers, "relation": relation, "minutes": minutes, "part": part.rawValue, "note": note,
+        ])
+    }
+
+    func withdrawSpeech(_ id: Int) async { _ = await speechCall("DELETE", "/speeches/\(id)") }
+
+    func decideSpeech(_ id: Int, approve: Bool, reply: String = "") async {
+        _ = await speechCall("POST", "/speeches/\(id)/decision", body: ["approve": approve, "reply": reply])
+    }
+
+    func setSpeechMinutes(_ id: Int, _ minutes: Int) async {
+        _ = await speechCall("POST", "/speeches/\(id)/edit", body: ["minutes": minutes])
+    }
+
+    func moveSpeech(_ id: Int, by offset: Int) async {
+        guard var ids = speeches?.program.map(\.id), let i = ids.firstIndex(of: id) else { return }
+        let j = i + offset
+        guard ids.indices.contains(j) else { return }
+        ids.swapAt(i, j)
+        _ = await speechCall("POST", "/speeches/order", body: ["ids": ids])
+    }
+
+    func nextSpeech() async { _ = await speechCall("POST", "/speeches/next") }
+    func stopSpeech() async { _ = await speechCall("POST", "/speeches/stop") }
+    func resetSpeeches() async { _ = await speechCall("POST", "/speeches/reset") }
+
+    func setToastmaster(_ g: Guest, on: Bool) async {
+        await run { _ = try await api.request("POST", "/guests/\(g.id)/toastmaster", body: ["on": on], as: OK.self) }
+        await loadGuests()
+        await loadSpeeches()
     }
 
     // MARK: Push

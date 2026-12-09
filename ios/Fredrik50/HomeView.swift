@@ -52,6 +52,8 @@ struct HomeView: View {
                 MessageHostCard(writing: $writing)
             }
 
+            SpeechLiveCard()
+
             Button { store.selectedTab = .songs } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "music.note").font(.title2)
@@ -63,6 +65,21 @@ struct HomeView: View {
                     Image(systemName: "chevron.right")
                 }
                 .padding(14).foregroundStyle(Theme.cream).background(Theme.red)
+            }
+
+            if !store.isHost {
+                NavigationLink { SpeechSignupView() } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "mic").font(.title2).foregroundStyle(Theme.red)
+                        VStack(alignment: .leading) {
+                            Text("Hold en tale").font(.system(size: 15, weight: .semibold))
+                            Text(speechSubtitle).font(.system(size: 13)).foregroundStyle(Theme.muted)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(Theme.muted)
+                    }
+                    .foregroundStyle(Theme.ink).card()
+                }
             }
 
             if let latest = store.broadcasts.first {
@@ -88,11 +105,18 @@ struct HomeView: View {
             await store.loadPosts()
             await store.loadBroadcasts()
         }
+        .speechPolling()
         .refreshable {
+            await store.loadSpeeches()
             await store.refreshMe()
             await store.loadPosts()
             await store.loadBroadcasts()
         }
+    }
+
+    private var speechSubtitle: String {
+        guard let mine = store.speeches?.myActive else { return "Meld deg på hos toastmaster" }
+        return mine.status == "approved" ? "Du står på kjøreplanen" : "Påmeldt, venter på toastmaster"
     }
 
     private func rsvpButton(_ label: String, _ value: RSVP) -> some View {
