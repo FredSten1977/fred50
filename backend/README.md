@@ -22,4 +22,4 @@ npm run typecheck && npm test
 | `GET/POST/DELETE /guests` | Verten lager gjester, som får hver sin kode |
 | `POST /devices` | Registrerer iPhonen for push |
 
-Push krever `APNS_KEY` og `APNS_KEY_ID` (samme .p8-nøkkel som golfappen kan brukes) som GitHub-hemmeligheter.
+Push bruker APNs-nøkkelen «Fredrik 50 push» (ID i wrangler.toml). Innholdet i .p8-filen ligger som GitHub-hemmeligheten `APNS_KEY`.
