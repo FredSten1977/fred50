@@ -3,7 +3,7 @@ import SwiftUI
 struct HostView: View {
     @EnvironmentObject var store: Store
     var body: some View {
-        Screen(title: "Vert") {
+        Screen(title: "Vert", eyebrow: "Bare for Fredrik") {
             let g = store.guests.filter { !$0.isHost }
             if !g.isEmpty {
                 Text("\(g.filter { $0.rsvp == "coming" }.count) kommer · \(g.filter { $0.rsvp == "declined" }.count) kan ikke · \(g.filter { $0.rsvp == "pending" }.count) har ikke svart")
@@ -44,7 +44,13 @@ struct HostView: View {
 
     private func hostRow(_ t: String, _ s: String, _ icon: String) -> some View {
         HStack(spacing: 14) {
-            Image(systemName: icon).font(.title2).foregroundStyle(Theme.red).frame(width: 32)
+            Image(systemName: icon).font(.system(size: 18)).foregroundStyle(Theme.cream)
+                .frame(width: 40, height: 40)
+                .background(LinearGradient(colors: [Theme.redLight, Theme.red, Theme.redDark],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing),
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .bevel(cornerRadius: 12, light: 0.25)
+                .shadow(color: Theme.red.opacity(0.35), radius: 4, y: 3)
             VStack(alignment: .leading) {
                 Text(t).font(.system(size: 16, weight: .semibold))
                 Text(s).font(.system(size: 13)).foregroundStyle(Theme.muted)
@@ -70,8 +76,8 @@ struct BroadcastView: View {
                     Button("Send en ny beskjed") { sent = false }.buttonStyle(OutlineButton())
                 }.card()
             } else {
-                TextField("Beskjed til alle", text: $text, axis: .vertical).lineLimit(3...8).padding(12)
-                    .background(Color.white).overlay(Rectangle().stroke(Theme.line))
+                TextField("Beskjed til alle", text: $text, axis: .vertical).lineLimit(3...8)
+                    .field()
                 Toggle("Viktig, lyd selv om Fokus er på", isOn: $important).tint(Theme.red)
                 Button("Send til alle gjestene") {
                     Task {
@@ -163,7 +169,7 @@ struct GuestsView: View {
     var body: some View {
         Screen(title: "Gjester") {
             VStack(alignment: .leading, spacing: 8) {
-                TextField("Navn på gjest", text: $name).padding(12).background(Color.white).overlay(Rectangle().stroke(Theme.line))
+                TextField("Navn på gjest", text: $name).field()
                 Toggle("Kan ta med følge (+1)", isOn: $plusOne).tint(Theme.red)
                 Button("Legg til og lag kode") {
                     Task {
@@ -213,12 +219,8 @@ struct FlowRow: View {
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
             ForEach(items, id: \.self) { i in
-                Button(i) { selected = i }
-                    .font(.system(size: 14, weight: .semibold))
-                    .frame(maxWidth: .infinity, minHeight: 40)
-                    .background(selected == i ? Theme.ink : .clear)
-                    .foregroundStyle(selected == i ? Theme.cream : Theme.ink)
-                    .overlay(Rectangle().stroke(Theme.ink))
+                Button { selected = i } label: { Text(i).frame(maxWidth: .infinity) }
+                    .buttonStyle(ChipButton(on: selected == i))
             }
         }
     }

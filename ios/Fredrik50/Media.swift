@@ -52,9 +52,12 @@ struct MediaPickerField: View {
                 ZStack(alignment: .topTrailing) {
                     if let img = media.preview {
                         Image(uiImage: img).resizable().scaledToFill().frame(height: 180).frame(maxWidth: .infinity).clipped()
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     } else {
                         Label("Video valgt (\(ByteCountFormatter.string(fromByteCount: Int64(media.data.count), countStyle: .file)))", systemImage: "video")
-                            .frame(maxWidth: .infinity, minHeight: 60).background(Theme.card).overlay(Rectangle().stroke(Theme.line))
+                            .frame(maxWidth: .infinity, minHeight: 60)
+                            .background(Theme.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line))
                     }
                     Button { self.media = nil; item = nil } label: {
                         Image(systemName: "xmark.circle.fill").font(.title2).foregroundStyle(Theme.cream, Theme.ink)
@@ -65,9 +68,7 @@ struct MediaPickerField: View {
                 Label(loading ? "Henter …" : (media == nil ? (allowVideo ? "Legg til bilde eller video" : "Legg til bilde") : "Bytt"),
                       systemImage: "photo.on.rectangle.angled")
                     .font(.system(size: 14, weight: .semibold))
-                    .frame(maxWidth: .infinity, minHeight: 40)
-                    .overlay(Rectangle().stroke(Theme.ink))
-                    .foregroundStyle(Theme.ink)
+                    .softButtonFace(minHeight: 40)
             }
             .disabled(loading)
         }
@@ -132,9 +133,7 @@ struct OriginalDownloadButton: View {
         } label: {
             Label(label, systemImage: icon)
                 .font(.system(size: 14, weight: .semibold))
-                .frame(maxWidth: .infinity, minHeight: 40)
-                .overlay(Rectangle().stroke(Theme.ink))
-                .foregroundStyle(Theme.ink)
+                .softButtonFace(minHeight: 40)
         }
         .disabled({ if case .saving = state { return true }; return false }())
     }

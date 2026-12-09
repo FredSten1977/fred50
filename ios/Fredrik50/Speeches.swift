@@ -132,7 +132,7 @@ struct SpeechLiveCard: View {
                             Spacer()
                             Image(systemName: "chevron.right")
                         }
-                        .padding(14).foregroundStyle(Theme.cream).background(Theme.ink)
+                        .oliveCard(padding: 14)
                     }
                 }
                 if s.iAmSpeaking, let c = s.live.current {
@@ -147,8 +147,7 @@ struct SpeechLiveCard: View {
                         Text(s.live.current != nil ? "Gjør deg klar. Toastmaster roper deg opp når denne talen er ferdig." : "Gjør deg klar. Toastmaster roper deg opp.")
                             .font(.system(size: 14))
                     }
-                    .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                    .foregroundStyle(Theme.cream).background(Theme.red)
+                    .redCard(padding: 14)
                 }
                 if let c = s.live.current, !s.iAmSpeaking {
                     VStack(alignment: .leading, spacing: 6) {
@@ -199,7 +198,7 @@ struct SpeechSignupView: View {
     @State private var confirmWithdraw = false
 
     var body: some View {
-        Screen(title: "Hold en tale") {
+        Screen(title: "Hold en tale", eyebrow: "Si noen ord til Fredrik") {
             Text(intro)
                 .font(.system(size: 15)).foregroundStyle(Theme.muted)
 
@@ -273,7 +272,7 @@ struct SpeechSignupView: View {
                 ForEach(SpeechPart.allCases) { Text($0.title).tag($0) }
             }.pickerStyle(.segmented)
             TextField("Lapp til toastmaster (mikrofon, bilder på skjerm, musikk …)", text: $note, axis: .vertical)
-                .lineLimit(2...5).padding(10).background(Color.white).overlay(Rectangle().stroke(Theme.line))
+                .lineLimit(2...5).field(padding: 10)
             Button(sending ? "Sender …" : "Meld meg på") {
                 sending = true
                 Task {
@@ -290,7 +289,7 @@ struct SpeechSignupView: View {
     }
 
     private func field(_ prompt: String, _ text: Binding<String>) -> some View {
-        TextField(prompt, text: text).padding(10).background(Color.white).overlay(Rectangle().stroke(Theme.line))
+        TextField(prompt, text: text).field(padding: 10)
     }
 }
 
@@ -415,7 +414,8 @@ struct ToastmasterView: View {
     private func smallButton(_ icon: String, disabled: Bool = false, action: @escaping () async -> Void) -> some View {
         Button { Task { await action() } } label: {
             Image(systemName: icon).font(.system(size: 13, weight: .semibold)).frame(width: 32, height: 32)
-                .overlay(Rectangle().stroke(Theme.line))
+                .softButtonFace(minHeight: 32, radius: 10)
+                .frame(width: 32)
         }
         .foregroundStyle(Theme.ink)
         .disabled(disabled).opacity(disabled ? 0.3 : 1)
@@ -455,8 +455,8 @@ struct HostSpeechesView: View {
         .safeAreaInset(edge: .bottom) {
             NavigationLink { ToastmasterPickerView() } label: {
                 Label(pickerTitle, systemImage: "person.crop.circle.badge.checkmark")
-                    .font(.system(size: 14, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 44)
-                    .background(Theme.card).overlay(Rectangle().stroke(Theme.line))
+                    .font(.system(size: 14, weight: .semibold))
+                    .softButtonFace(minHeight: 48)
             }
             .foregroundStyle(Theme.ink).padding(.horizontal, 20).padding(.bottom, 8)
         }

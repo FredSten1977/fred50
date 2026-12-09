@@ -24,62 +24,217 @@ enum Theme {
     static func title(_ size: CGFloat = 32) -> Font { .system(size: size, weight: .regular, design: .serif) }
 }
 
+/// Overskrift i samme stil som Hjem: fet serif i vanlig skrift, ikke versaler.
 struct Heading: View {
     let text: String
     var size: CGFloat = 32
     var body: some View {
-        Text(text.uppercased())
-            .font(Theme.title(size))
-            .tracking(1)
+        Text(text)
+            .font(Theme.title(size).weight(size >= 24 ? .bold : .semibold))
             .foregroundStyle(Theme.ink)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-struct CardStyle: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.card)
-            .overlay(Rectangle().stroke(Theme.line, lineWidth: 1))
+/// Toppen av hver fane, som på Hjem: liten brun linje over, stor tittel og en preget «50».
+struct ScreenHeader: View {
+    let title: String
+    var eyebrow: String?
+    var body: some View {
+        HStack(alignment: .bottom) {
+            VStack(alignment: .leading, spacing: 4) {
+                if let eyebrow {
+                    Text(eyebrow.uppercased())
+                        .font(.system(size: 12, weight: .semibold)).tracking(3)
+                        .foregroundStyle(Theme.brown)
+                }
+                Text(title).font(Theme.title(32).weight(.bold)).foregroundStyle(Theme.ink)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            EmbossedFifty(size: 60)
+        }
+        .padding(.bottom, 6)
     }
 }
-extension View { func card() -> some View { modifier(CardStyle()) } }
 
-struct PrimaryButton: ButtonStyle {
+// MARK: - 3D-flater (samme som på Hjem)
+
+extension View {
+    /// Lys kant øverst og mørk kant nederst, så flaten ser hevet ut.
+    func bevel(cornerRadius: CGFloat, light: Double = 0.2, dark: Color = .black.opacity(0.3)) -> some View {
+        overlay {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .strokeBorder(LinearGradient(colors: [.white.opacity(light), .clear, .clear, dark],
+                                             startPoint: .top, endPoint: .bottom), lineWidth: 2)
+                .allowsHitTesting(false)
+        }
+    }
+
+    /// Lyst, hevet kort i papirfarge.
+    func bevelCard(padding: CGFloat = 16, radius: CGFloat = 20) -> some View {
+        self.padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(LinearGradient(colors: [Theme.card, Theme.paper], startPoint: .top, endPoint: .bottom),
+                        in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .bevel(cornerRadius: radius, light: 1, dark: Theme.paperDark)
+            .shadow(color: Theme.ink.opacity(0.22), radius: 10, y: 8)
+    }
+
+    /// Mørkt, hevet kort i oliven, som invitasjonen på Hjem.
+    func oliveCard(padding: CGFloat = 16, radius: CGFloat = 20) -> some View {
+        self.padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .foregroundStyle(Theme.cream)
+            .background(LinearGradient(colors: [Theme.oliveLight, Theme.ink, Theme.oliveDark],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .bevel(cornerRadius: radius, light: 0.22, dark: .black.opacity(0.3))
+            .shadow(color: Theme.oliveDark.opacity(0.55), radius: 12, y: 10)
+    }
+
+    /// Rødt, hevet kort, som Festlista-kortet på Hjem.
+    func redCard(padding: CGFloat = 16, radius: CGFloat = 20) -> some View {
+        self.padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .foregroundStyle(Theme.cream)
+            .background(LinearGradient(colors: [Theme.redLight, Theme.red, Theme.redDark],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .bevel(cornerRadius: radius, light: 0.25)
+            .shadow(color: Theme.red.opacity(0.45), radius: 12, y: 10)
+    }
+
+    /// Tekstfelt: hvit flate med myke hjørner, som på Hjem.
+    func field(padding: CGFloat = 12) -> some View {
+        self.padding(padding)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.line))
+    }
+
+    /// Lys, hevet knappeflate (for etiketter som ikke er en vanlig knapp, f.eks. bildevelgeren).
+    func softButtonFace(color: Color = Theme.ink, minHeight: CGFloat = 44, radius: CGFloat = 14) -> some View {
+        self.foregroundStyle(color)
+            .frame(maxWidth: .infinity, minHeight: minHeight)
+            .background(LinearGradient(colors: [.white, Theme.paper], startPoint: .top, endPoint: .bottom),
+                        in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .bevel(cornerRadius: radius, light: 1, dark: Theme.paperDark)
+            .shadow(color: Theme.ink.opacity(0.18), radius: 5, y: 4)
+    }
+
+    func card() -> some View { bevelCard() }
+}
+
+/// Hevet, fylt knapp med bevel og skygge.
+struct RaisedButton: ButtonStyle {
     var color: Color = Theme.ink
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 16, weight: .semibold))
             .foregroundStyle(Theme.cream)
             .frame(maxWidth: .infinity, minHeight: 50)
-            .background(color.opacity(configuration.isPressed ? 0.8 : 1))
+            .background(color, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .bevel(cornerRadius: 14, light: 0.25)
+            .shadow(color: color.opacity(0.5), radius: configuration.isPressed ? 2 : 8,
+                    y: configuration.isPressed ? 1 : 6)
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
     }
 }
 
+typealias PrimaryButton = RaisedButton
+
+/// Lys, hevet knapp med farget tekst.
 struct OutlineButton: ButtonStyle {
     var color: Color = Theme.ink
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(color)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .overlay(Rectangle().stroke(color, lineWidth: 1))
-            .opacity(configuration.isPressed ? 0.7 : 1)
+            .softButtonFace(color: color)
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+    }
+}
+
+/// Valgknapp (år, liste, filter): hevet papir når den er av, oliven når den er valgt.
+struct ChipButton: ButtonStyle {
+    var on: Bool
+    var minHeight: CGFloat = 40
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 14, weight: .semibold))
+            .padding(.horizontal, 14)
+            .frame(minHeight: minHeight)
+            .foregroundStyle(on ? Theme.cream : Theme.ink)
+            .background {
+                Capsule().fill(on
+                    ? LinearGradient(colors: [Theme.oliveTile, Theme.oliveLight], startPoint: .top, endPoint: .bottom)
+                    : LinearGradient(colors: [.white, Theme.paper], startPoint: .top, endPoint: .bottom))
+            }
+            .overlay {
+                Capsule().strokeBorder(LinearGradient(colors: on ? [.white.opacity(0.18), .black.opacity(0.3)] : [.white, Theme.paperDark],
+                                                      startPoint: .top, endPoint: .bottom), lineWidth: 1.5)
+            }
+            .shadow(color: Theme.ink.opacity(on ? 0.35 : 0.18), radius: 4, y: 3)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+    }
+}
+
+/// Bryter med flere valg der en hevet «pute» glir mellom valgene, som Kommer/Kan ikke på Hjem.
+struct SlidingPicker<Value: Hashable>: View {
+    let options: [(label: String, value: Value)]
+    @Binding var selection: Value
+    @Namespace private var ns
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(options.indices, id: \.self) { i in
+                let o = options[i]
+                let on = o.value == selection
+                Button { selection = o.value } label: {
+                    Text(o.label)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(on ? Theme.ink : Theme.sand)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background {
+                            if on {
+                                Capsule()
+                                    .fill(LinearGradient(colors: [.white, Theme.paper], startPoint: .top, endPoint: .bottom))
+                                    .shadow(color: .black.opacity(0.5), radius: 5, y: 4)
+                                    .matchedGeometryEffect(id: "pute", in: ns)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .frame(height: 50)
+        .background {
+            Capsule().fill(LinearGradient(colors: [Theme.oliveDeep, Theme.oliveDark], startPoint: .top, endPoint: .bottom))
+                .overlay(Capsule().stroke(Color.black.opacity(0.45), lineWidth: 3).blur(radius: 3).offset(y: 2).mask(Capsule()))
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
+                .shadow(color: Theme.ink.opacity(0.2), radius: 6, y: 4)
+        }
+        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: selection)
     }
 }
 
 struct Screen<Content: View>: View {
     let title: String
+    var eyebrow: String? = nil
     @ViewBuilder var content: Content
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Heading(text: title)
+            VStack(alignment: .leading, spacing: 16) {
+                ScreenHeader(title: title, eyebrow: eyebrow)
                 content
             }
-            .padding(20)
+            .padding(.horizontal, 22)
+            .padding(.top, 20)
+            .padding(.bottom, 30)
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Theme.cream.ignoresSafeArea())
