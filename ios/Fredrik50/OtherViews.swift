@@ -204,20 +204,22 @@ struct InfoView: View {
                 }
             }.card()
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                tile("Engangskamera", "27 bilder hver. Fremkalles søndag kl. 12.")
                 NavigationLink { SpeechSignupView() } label: {
                     tile("Hold en tale", "Meld deg på hos toastmaster. Hvem som taler, er en overraskelse.")
                 }.foregroundStyle(Theme.ink)
-                tile("Tidskapsel", "Skriv et brev Fredrik åpner når han fyller 60.")
-                tile("Kom deg hjem", "Del taxi med andre som skal samme vei.")
+                NavigationLink { GreetingWriteView() } label: {
+                    tile("Skriv en hilsen", "En skriftlig tale til Fredrik. Bare han får lese den.", icon: "lock.fill")
+                }.foregroundStyle(Theme.ink)
             }
-            Text("Engangskamera, tidskapsel og taxi kommer i en senere versjon.").font(.caption).foregroundStyle(Theme.muted)
         }
     }
-    private func tile(_ h: String, _ b: String) -> some View {
+    private func tile(_ h: String, _ b: String, icon: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(h).font(.system(size: 15, weight: .semibold))
-            Text(b).font(.system(size: 13)).foregroundStyle(Theme.muted)
+            HStack(spacing: 6) {
+                Text(h).font(.system(size: 15, weight: .semibold))
+                if let icon { Image(systemName: icon).font(.system(size: 12)).foregroundStyle(Theme.red) }
+            }
+            Text(b).font(.system(size: 13)).foregroundStyle(Theme.muted).multilineTextAlignment(.leading)
         }.frame(maxWidth: .infinity, minHeight: 90, alignment: .topLeading).card()
     }
 }
