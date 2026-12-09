@@ -4,7 +4,7 @@ SwiftUI-app for Fredriks 50-årsfest (lørdag 24. april kl. 17, Møllefossen Caf
 Første prototype: alle skjermer med eksempeldata lagret på telefonen. Server, ekte push (APNs) og Spotify-synk kommer i neste steg.
 
 - Bundle-ID: `no.fredrik50.app`, team `F2UZ6AQA9R`
-- Testkoder: 2404 (Kari), 1111 (Ola), 5050 (Fredrik, vert)
+- Gjestekoder ligger i backend (verten ser dem under Vert › Gjester og koder).
 
 ## Last opp til TestFlight (fra Mac)
 ```sh

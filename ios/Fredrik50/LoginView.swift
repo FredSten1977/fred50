@@ -36,7 +36,6 @@ struct LoginView: View {
                 }
             }
             Spacer()
-            Text("Test: 2404 (Kari), 1111 (Ola), 5050 (Fredrik, vert)").font(.caption).foregroundStyle(Theme.muted)
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -49,13 +48,20 @@ struct LoginView: View {
         guard code.count < 4 else { return }
         code += k
         if code.count == 4 {
-            if store.login(code: code) {
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                store.requestNotifications()
-            } else {
-                UINotificationFeedbackGenerator().notificationOccurred(.error)
-                withAnimation(.default) { wrong = true }
-                code = ""
+            let attempt = code
+            Task {
+                do {
+                    if try await store.login(code: attempt) {
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    } else {
+                        UINotificationFeedbackGenerator().notificationOccurred(.error)
+                        withAnimation(.default) { wrong = true }
+                        code = ""
+                    }
+                } catch {
+                    store.error = "Fikk ikke kontakt med serveren. Sjekk nettet og prøv igjen."
+                    code = ""
+                }
             }
         }
     }

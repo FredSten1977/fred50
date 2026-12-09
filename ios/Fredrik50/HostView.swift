@@ -1,12 +1,34 @@
 import SwiftUI
 
 struct HostView: View {
+    @EnvironmentObject var store: Store
     var body: some View {
         Screen(title: "Vert") {
-            NavigationLink { BroadcastView() } label: { hostRow("Send beskjed", "Push-varsel til gjestene", "megaphone") }
-            NavigationLink { ApproveView() } label: { hostRow("Godkjenn låter", "Velg Early, Sen eller DJ set", "checkmark.seal") }
-            NavigationLink { InboxView() } label: { hostRow("Meldinger til deg", "Avmeldinger og private meldinger", "tray") }
+            let g = store.guests.filter { !$0.isHost }
+            if !g.isEmpty {
+                Text("\(g.filter { $0.rsvp == "coming" }.count) kommer · \(g.filter { $0.rsvp == "maybe" }.count) kanskje · \(g.filter { $0.rsvp == "declined" }.count) kan ikke · \(g.filter { $0.rsvp == "pending" }.count) har ikke svart")
+                    .font(.system(size: 14, weight: .semibold))
+            }
+            NavigationLink { BroadcastView() } label: { hostRow("Send beskjed", "Push-varsel til alle gjestene", "megaphone") }
+            NavigationLink { ApproveView() } label: {
+                hostRow("Godkjenn låter", store.songs.pending.isEmpty ? "Velg Early, Sen eller DJ set" : "\(store.songs.pending.count) venter", "checkmark.seal")
+            }
+            NavigationLink { InboxView() } label: {
+                let unread = store.messages.filter { $0.isRead == 0 }.count
+                hostRow("Meldinger til deg", unread == 0 ? "Avmeldinger og meldinger" : "\(unread) nye", "tray")
+            }
+            NavigationLink { GuestsView() } label: { hostRow("Gjester og koder", "Legg til gjester, hver får sin kode", "person.2") }
             NavigationLink { InfoView() } label: { hostRow("Praktisk info", "Slik gjestene ser den", "mappin.and.ellipse") }
+        }
+        .task {
+            await store.loadGuests()
+            await store.loadSongs()
+            await store.loadMessages()
+        }
+        .refreshable {
+            await store.loadGuests()
+            await store.loadSongs()
+            await store.loadMessages()
         }
     }
     private func hostRow(_ t: String, _ s: String, _ icon: String) -> some View {
@@ -24,35 +46,149 @@ struct HostView: View {
 
 struct BroadcastView: View {
     @EnvironmentObject var store: Store
-    @State private var group = "Alle"
-    @State private var text = "Taxi fra Lysaker stasjon går 16.30. Si fra på Wallen om du vil sitte på!"
-    @State private var important = true
+    @State private var text = ""
+    @State private var important = false
     @State private var sent = false
-    let groups = [("Alle", 42), ("Kommer", 38), ("Ikke svart", 6), ("Velg gjester", 5)]
 
     var body: some View {
         Screen(title: "Send beskjed") {
             if sent {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Sendt til \(count) gjester").font(.system(size: 18, weight: .semibold))
-                    Text("Lås telefonen nå, så ser du varslet om 5 sekunder.").font(.system(size: 14)).foregroundStyle(Theme.muted)
+                    Text("Sendt til alle gjestene").font(.system(size: 18, weight: .semibold))
+                    Text("De får et varsel på telefonen, og beskjeden vises på Hjem.").font(.system(size: 14)).foregroundStyle(Theme.muted)
                     Button("Send en ny beskjed") { sent = false }.buttonStyle(OutlineButton())
                 }.card()
             } else {
-                Text("Til").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted)
-                FlowRow(items: groups.map(\.0), selected: $group)
-                TextField("Beskjed", text: $text, axis: .vertical).lineLimit(3...8).padding(12)
+                TextField("Beskjed til alle", text: $text, axis: .vertical).lineLimit(3...8).padding(12)
                     .background(Color.white).overlay(Rectangle().stroke(Theme.line))
                 Toggle("Viktig, lyd selv om Fokus er på", isOn: $important).tint(Theme.red)
-                Button("Send til \(count) gjester") {
-                    store.broadcast(text, important: important); sent = true
+                Button("Send til alle gjestene") {
+                    Task {
+                        if await store.broadcast(text, important: important) {
+                            sent = true; text = ""; hideKeyboard()
+                        }
+                    }
                 }
                 .buttonStyle(PrimaryButton(color: Theme.red))
-                Text("I prototypen sendes varslet bare til denne telefonen.").font(.caption).foregroundStyle(Theme.muted)
+                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            if !store.broadcasts.isEmpty {
+                Heading(text: "Sendt tidligere", size: 18)
+                ForEach(store.broadcasts) { b in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(relativeTime(b.createdAt)).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.muted)
+                        Text(b.body).font(.system(size: 15))
+                    }.card()
+                }
             }
         }
+        .task { await store.loadBroadcasts() }
     }
-    private var count: Int { groups.first { $0.0 == group }?.1 ?? 0 }
+}
+
+struct ApproveView: View {
+    @EnvironmentObject var store: Store
+    var body: some View {
+        Screen(title: "Godkjenn låter") {
+            let pending = store.songs.pending
+            Text(pending.isEmpty ? "Alt er behandlet." : "\(pending.count) forslag venter. Velg liste for hver låt.")
+                .font(.system(size: 15)).foregroundStyle(Theme.muted)
+            ForEach(pending) { s in
+                VStack(alignment: .leading, spacing: 10) {
+                    SongRow(song: s)
+                    HStack(spacing: 6) {
+                        ForEach(SongList.allCases) { l in
+                            Button(l.short) { Task { await store.decide(s, list: l) } }
+                                .buttonStyle(PrimaryButton())
+                        }
+                        Button("Avvis") { Task { await store.decide(s, list: nil) } }.buttonStyle(OutlineButton(color: Theme.red))
+                    }
+                }
+            }
+        }
+        .task { await store.loadSongs() }
+        .refreshable { await store.loadSongs() }
+    }
+}
+
+struct InboxView: View {
+    @EnvironmentObject var store: Store
+    var body: some View {
+        Screen(title: "Meldinger") {
+            if store.messages.isEmpty {
+                Text("Ingen meldinger ennå.").font(.system(size: 15)).foregroundStyle(Theme.muted)
+            }
+            ForEach(store.messages) { m in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("\(m.kindLabel) · \(m.guestName ?? "")").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.red)
+                        Spacer()
+                        Text(relativeTime(m.createdAt)).font(.system(size: 12)).foregroundStyle(Theme.muted)
+                    }
+                    Text(m.text).font(.system(size: 15))
+                }
+                .card()
+                .overlay(alignment: .topLeading) { if m.isRead == 0 { Circle().fill(Theme.red).frame(width: 8, height: 8).offset(x: -3, y: -3) } }
+                .task { if m.isRead == 0 { await store.markRead(m) } }
+            }
+        }
+        .task { await store.loadMessages() }
+        .refreshable { await store.loadMessages() }
+    }
+}
+
+struct GuestsView: View {
+    @EnvironmentObject var store: Store
+    @State private var name = ""
+    @State private var plusOne = false
+    @State private var created: Guest?
+
+    var body: some View {
+        Screen(title: "Gjester") {
+            VStack(alignment: .leading, spacing: 8) {
+                TextField("Navn på gjest", text: $name).padding(12).background(Color.white).overlay(Rectangle().stroke(Theme.line))
+                Toggle("Kan ta med følge (+1)", isOn: $plusOne).tint(Theme.red)
+                Button("Legg til og lag kode") {
+                    Task {
+                        if let g = await store.addGuest(name: name, plusOne: plusOne) {
+                            created = g; name = ""; plusOne = false; hideKeyboard()
+                        }
+                    }
+                }
+                .buttonStyle(PrimaryButton())
+                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            if let created, let code = created.code {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("\(created.name) har fått koden").font(.system(size: 14)).foregroundStyle(Theme.muted)
+                    Text(code).font(Theme.title(36)).foregroundStyle(Theme.red).textSelection(.enabled)
+                    ShareLink(item: "Hei \(created.firstName)! Du er invitert til Fredrik 50. Last ned appen fra TestFlight og logg inn med koden \(code).") {
+                        Label("Del invitasjonen", systemImage: "square.and.arrow.up")
+                    }
+                }.card()
+            }
+            ForEach(store.guests) { g in
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text(g.name + (g.plusOne ? " (+1)" : "")).font(.system(size: 15, weight: .semibold))
+                        Text(label(g.rsvp)).font(.system(size: 13)).foregroundStyle(Theme.muted)
+                    }
+                    Spacer()
+                    Text(g.code ?? "").font(.system(size: 17, weight: .semibold).monospacedDigit()).textSelection(.enabled)
+                }.card()
+            }
+        }
+        .task { await store.loadGuests() }
+    }
+
+    private func label(_ rsvp: String) -> String {
+        switch rsvp {
+        case "coming": return "Kommer"
+        case "maybe": return "Kanskje"
+        case "declined": return "Kan ikke"
+        default: return "Har ikke svart"
+        }
+    }
 }
 
 struct FlowRow: View {
@@ -67,43 +203,6 @@ struct FlowRow: View {
                     .background(selected == i ? Theme.ink : .clear)
                     .foregroundStyle(selected == i ? Theme.cream : Theme.ink)
                     .overlay(Rectangle().stroke(Theme.ink))
-            }
-        }
-    }
-}
-
-struct ApproveView: View {
-    @EnvironmentObject var store: Store
-    var body: some View {
-        Screen(title: "Godkjenn låter") {
-            let pending = store.songs.filter { $0.list == nil && !$0.rejected }
-            Text(pending.isEmpty ? "Alt er behandlet." : "\(pending.count) forslag venter. Velg liste for hver sang.")
-                .font(.system(size: 15)).foregroundStyle(Theme.muted)
-            ForEach(Array(pending.enumerated()), id: \.element.id) { i, s in
-                VStack(alignment: .leading, spacing: 10) {
-                    SongRow(song: s, seed: i)
-                    HStack(spacing: 6) {
-                        ForEach(SongList.allCases) { l in
-                            Button(l == .early ? "Early" : l == .late ? "Sen" : "DJ set") { withAnimation { store.approve(s, to: l) } }
-                                .buttonStyle(PrimaryButton())
-                        }
-                        Button("Avvis") { withAnimation { store.approve(s, to: nil) } }.buttonStyle(OutlineButton(color: Theme.red))
-                    }
-                }
-            }
-        }
-    }
-}
-
-struct InboxView: View {
-    @EnvironmentObject var store: Store
-    var body: some View {
-        Screen(title: "Meldinger") {
-            ForEach(store.inbox) { m in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("\(m.kind) · \(m.from)").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.red)
-                    Text(m.text).font(.system(size: 15))
-                }.card()
             }
         }
     }

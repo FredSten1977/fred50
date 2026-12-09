@@ -3,26 +3,52 @@ import SwiftUI
 struct SongsView: View {
     @EnvironmentObject var store: Store
     @State private var list: SongList = .late
-    @State private var title = ""
-    @State private var artist = ""
-    @State private var sent = false
+    @State private var query = ""
+    @State private var results: [Track] = []
+    @State private var searching = false
+    @State private var sentTitle: String?
+    @State private var searchTask: Task<Void, Never>?
 
     var body: some View {
         Screen(title: "Festlista") {
-            Text("Foreslå én sang om gangen. Fredrik godkjenner og velger hvilken liste den passer i.")
+            Text("Søk opp én låt i Spotify og send den til Fredrik. Han godkjenner og velger hvilken liste den passer i.")
                 .font(.system(size: 15)).foregroundStyle(Theme.muted)
-            VStack(spacing: 8) {
-                TextField("Sang", text: $title).padding(12).background(Color.white).overlay(Rectangle().stroke(Theme.line))
-                TextField("Artist", text: $artist).padding(12).background(Color.white).overlay(Rectangle().stroke(Theme.line))
-                Text("Kun enkeltsanger. Album og spillelister kan ikke foreslås.").font(.caption).foregroundStyle(Theme.muted)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Button("Send forslag til Fredrik") {
-                    store.suggest(title: title, artist: artist); title = ""; artist = ""; sent = true
+
+            HStack {
+                Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted)
+                TextField("Søk etter låt eller artist", text: $query)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                if searching { ProgressView() }
+                if !query.isEmpty {
+                    Button { query = ""; results = [] } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted) }
                 }
-                .buttonStyle(PrimaryButton())
-                .disabled(title.isEmpty || artist.isEmpty).opacity(title.isEmpty || artist.isEmpty ? 0.5 : 1)
             }
-            ForEach(store.songs.filter { $0.list == nil && !$0.rejected && $0.by == myName }) { s in
+            .padding(12).background(Color.white).overlay(Rectangle().stroke(Theme.line))
+            .onChange(of: query) { search() }
+
+            if let sentTitle {
+                Label("«\(sentTitle)» er sendt til Fredrik", systemImage: "checkmark.circle.fill")
+                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.ink)
+            }
+
+            ForEach(results) { t in
+                TrackRow(imageURL: t.imageUrl, title: t.title, subtitle: "\(t.artist) · \(t.album)") {
+                    Button("Foreslå") {
+                        Task {
+                            if await store.suggest(t) {
+                                sentTitle = t.title; query = ""; results = []; hideKeyboard()
+                            }
+                        }
+                    }
+                    .font(.system(size: 14, weight: .semibold))
+                    .padding(.horizontal, 12).frame(minHeight: 36)
+                    .background(Theme.ink).foregroundStyle(Theme.cream)
+                }
+            }
+
+            let waiting = store.songs.mine.filter { $0.status == "pending" }
+            ForEach(waiting) { s in
                 HStack(spacing: 12) {
                     Image(systemName: "clock").foregroundStyle(Theme.red)
                     VStack(alignment: .leading) {
@@ -33,9 +59,10 @@ struct SongsView: View {
                 .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                 .overlay(Rectangle().stroke(Theme.sand, style: StrokeStyle(lineWidth: 1, dash: [4])))
             }
+
             HStack(spacing: 0) {
                 ForEach(SongList.allCases) { l in
-                    Button(l.rawValue) { list = l }
+                    Button(l.title) { list = l }
                         .font(.system(size: 14, weight: .semibold))
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background(list == l ? Theme.ink : .clear)
@@ -48,27 +75,65 @@ struct SongsView: View {
                 Spacer()
                 Link("Åpne i Spotify", destination: list.spotifyURL).font(.system(size: 13, weight: .semibold))
             }
-            ForEach(Array(store.songs.filter { $0.list == list }.enumerated()), id: \.element.id) { i, s in
-                SongRow(song: s, seed: i)
+            let songs = store.songs.lists[list.rawValue] ?? []
+            if songs.isEmpty {
+                Text("Ingen låter her ennå.").font(.system(size: 14)).foregroundStyle(Theme.muted)
+            }
+            ForEach(songs) { s in SongRow(song: s) }
+        }
+        .task { await store.loadSongs() }
+        .refreshable { await store.loadSongs() }
+    }
+
+    /// Søker litt etter at gjesten har sluttet å skrive.
+    private func search() {
+        searchTask?.cancel()
+        sentTitle = nil
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard q.count >= 2 else { results = []; return }
+        searchTask = Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            if Task.isCancelled { return }
+            searching = true
+            defer { searching = false }
+            do {
+                let r = try await store.search(q)
+                if !Task.isCancelled { results = r }
+            } catch {
+                if !Task.isCancelled { store.error = error.localizedDescription }
             }
         }
     }
+}
 
-    private var myName: String { store.guest?.name.components(separatedBy: " ").first ?? "" }
+struct TrackRow<Trailing: View>: View {
+    let imageURL: String?
+    let title: String
+    let subtitle: String
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        HStack(spacing: 12) {
+            AsyncImage(url: imageURL.flatMap(URL.init(string:))) { img in
+                img.resizable().scaledToFill()
+            } placeholder: { Theme.line }
+            .frame(width: 48, height: 48).clipped()
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                Text(subtitle).font(.system(size: 13)).foregroundStyle(Theme.muted).lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            trailing
+        }
+        .padding(8).background(Theme.card).overlay(Rectangle().stroke(Theme.line))
+    }
 }
 
 struct SongRow: View {
     let song: Song
-    var seed: Int
     var body: some View {
-        HStack(spacing: 12) {
-            PhotoTile(seed: seed).frame(width: 44, height: 44)
-            VStack(alignment: .leading) {
-                Text(song.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                Text("\(song.artist) · ønsket av \(song.by)").font(.system(size: 13)).foregroundStyle(Theme.muted)
-            }
-            Spacer()
+        TrackRow(imageURL: song.imageUrl, title: song.title, subtitle: "\(song.artist) · ønsket av \(song.by)") {
+            Link(destination: song.spotifyURL) { Image(systemName: "play.circle").font(.title2) }
         }
-        .padding(8).background(Theme.card).overlay(Rectangle().stroke(Theme.line))
     }
 }

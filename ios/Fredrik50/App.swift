@@ -3,12 +3,19 @@ import UserNotifications
 
 @main
 struct Fredrik50App: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var store = Store()
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(store)
                 .tint(Theme.red)
+                .onAppear { appDelegate.store = store }
+                .alert("Obs", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text(store.error ?? "")
+                }
         }
     }
 }
@@ -25,7 +32,7 @@ struct RootView: View {
                 MainTabs()
             }
         }
-        .animation(.easeInOut, value: store.guest?.code)
+        .animation(.easeInOut, value: store.guest?.id)
         .animation(.easeInOut, value: store.envelopeOpened)
     }
 }

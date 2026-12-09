@@ -2,91 +2,162 @@ import SwiftUI
 
 struct MemoriesView: View {
     @EnvironmentObject var store: Store
-    @State private var year = 1995
+    @State private var filter: Int?          // nil = alle år
     @State private var adding = false
+    @State private var year = 1995
     @State private var newText = ""
-    let years = [1977, 1985, 1995, 2003, 2016, 2027]
+    @State private var media: PickedMedia?
+    @State private var saving = false
+    let allYears = Array((1976...2027).reversed())
 
     var body: some View {
         Screen(title: "Minner") {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(years, id: \.self) { y in
-                        Button(String(y)) { year = y }
-                            .font(Theme.title(15)).padding(.horizontal, 14).frame(minHeight: 40)
-                            .background(year == y ? Theme.ink : Theme.card)
-                            .foregroundStyle(year == y ? Theme.cream : Theme.ink)
-                            .overlay(Rectangle().stroke(Theme.line))
+            Text("Bilder og historier fra Fredriks 50 år. Velg året minnet er fra.")
+                .font(.system(size: 15)).foregroundStyle(Theme.muted)
+
+            if adding {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("NYTT MINNE").font(Theme.title(18)).tracking(1)
+                    Picker("År", selection: $year) {
+                        ForEach(allYears, id: \.self) { Text(String($0)).tag($0) }
+                    }
+                    .pickerStyle(.wheel).frame(height: 110)
+                    MediaPickerField(media: $media, allowVideo: false)
+                    TextField("Hva husker du fra \(String(year))?", text: $newText, axis: .vertical).lineLimit(3...6)
+                        .padding(10).background(Color.white).overlay(Rectangle().stroke(Theme.line))
+                    HStack {
+                        Button(saving ? "Lagrer …" : "Legg til") {
+                            saving = true
+                            Task {
+                                if await store.addMemory(year: year, text: newText, media: media) {
+                                    newText = ""; media = nil; adding = false; filter = year; hideKeyboard()
+                                }
+                                saving = false
+                            }
+                        }
+                        .buttonStyle(PrimaryButton())
+                        .disabled(saving || (newText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && media == nil))
+                        Button("Avbryt") { adding = false }.buttonStyle(OutlineButton())
+                    }
+                }.card()
+            } else {
+                Button("Legg til bilde og tekst") { adding = true }.buttonStyle(PrimaryButton(color: Theme.red))
+            }
+
+            let years = Array(Set(store.memories.map(\.year))).sorted()
+            if !years.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        chip("Alle", on: filter == nil) { filter = nil }
+                        ForEach(years, id: \.self) { y in chip(String(y), on: filter == y) { filter = y } }
                     }
                 }
             }
-            let items = store.memories.filter { $0.year == year }
-            if items.isEmpty {
-                Text("Ingen minner fra \(String(year)) ennå. Bli den første!").font(.system(size: 15)).foregroundStyle(Theme.muted).card()
+            let items = store.memories.filter { filter == nil || $0.year == filter }
+            if items.isEmpty && !adding {
+                Text("Ingen minner ennå. Bli den første!").font(.system(size: 15)).foregroundStyle(Theme.muted).card()
             }
-            ForEach(Array(items.enumerated()), id: \.element.id) { i, m in
+            ForEach(items) { m in
                 VStack(alignment: .leading, spacing: 8) {
                     ZStack(alignment: .topLeading) {
-                        PhotoTile(seed: i + 1).frame(height: 200)
-                        Text(String(m.year)).font(Theme.title(40)).foregroundStyle(Theme.cream).padding(12)
+                        if m.mediaUrl != nil {
+                            RemoteMedia(path: m.mediaUrl, type: m.mediaType, height: 220)
+                        } else {
+                            PhotoTile(seed: m.year).frame(height: 90)
+                        }
+                        Text(String(m.year)).font(Theme.title(40)).foregroundStyle(Theme.cream).shadow(radius: 4).padding(12)
                     }
-                    Text(m.text).font(.system(size: 16))
+                    if !m.text.isEmpty { Text(m.text).font(.system(size: 16)) }
                     Text(m.author).font(.system(size: 13)).foregroundStyle(Theme.muted)
                 }.card()
             }
-            if adding {
-                VStack(spacing: 8) {
-                    Text("Bildeopplasting kommer i neste versjon. Skriv minnet ditt her:").font(.caption).foregroundStyle(Theme.muted)
-                    TextField("Hva husker du fra \(String(year))?", text: $newText, axis: .vertical).lineLimit(3...6)
-                        .padding(10).background(Color.white).overlay(Rectangle().stroke(Theme.line))
-                    Button("Legg til") {
-                        store.memories.append(Memory(year: year, author: store.guest?.name ?? "", text: newText))
-                        newText = ""; adding = false
-                    }.buttonStyle(PrimaryButton()).disabled(newText.isEmpty)
-                }
-            } else {
-                Button("Legg til bilde og tekst fra \(String(year))") { adding = true }.buttonStyle(PrimaryButton(color: Theme.red))
-            }
         }
+        .task { await store.loadMemories() }
+        .refreshable { await store.loadMemories() }
+    }
+
+    private func chip(_ label: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(label, action: action)
+            .font(Theme.title(15)).padding(.horizontal, 14).frame(minHeight: 40)
+            .background(on ? Theme.ink : Theme.card)
+            .foregroundStyle(on ? Theme.cream : Theme.ink)
+            .overlay(Rectangle().stroke(Theme.line))
     }
 }
 
 struct WallView: View {
     @EnvironmentObject var store: Store
     @State private var text = ""
+    @State private var media: PickedMedia?
+    @State private var sending = false
+    @State private var attaching = false
+
     var body: some View {
         VStack(spacing: 0) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Heading(text: "Wallen")
-                        ForEach($store.posts) { $p in
-                            VStack(alignment: .leading, spacing: 6) {
-                                if p.pinned { Text("Festet av Fredrik").font(.system(size: 12, weight: .semibold)).foregroundStyle(p.pinned ? Theme.cream.opacity(0.8) : Theme.red) }
-                                Text("\(p.author) · \(p.when)").font(.system(size: 13, weight: .semibold)).opacity(0.8)
-                                Text(p.text).font(.system(size: 15))
-                                Button { p.liked.toggle(); p.likes += p.liked ? 1 : -1 } label: {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Heading(text: "Wallen")
+                    if store.posts.isEmpty {
+                        Text("Ingen innlegg ennå. Si hei til de andre gjestene!").font(.system(size: 15)).foregroundStyle(Theme.muted)
+                    }
+                    ForEach(store.posts) { p in
+                        VStack(alignment: .leading, spacing: 6) {
+                            if p.pinned { Text("Festet av Fredrik").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.cream.opacity(0.8)) }
+                            Text("\(p.author) · \(relativeTime(p.createdAt))").font(.system(size: 13, weight: .semibold)).opacity(0.8)
+                            if p.mediaUrl != nil { RemoteMedia(path: p.mediaUrl, type: p.mediaType) }
+                            if !p.text.isEmpty { Text(p.text).font(.system(size: 15)) }
+                            HStack {
+                                Button { Task { await store.toggleLike(p) } } label: {
                                     Label("\(p.likes)", systemImage: p.liked ? "heart.fill" : "heart").font(.system(size: 13, weight: .semibold))
                                 }
-                                .foregroundStyle(p.pinned ? Theme.cream : Theme.red)
+                                Spacer()
+                                if p.mine || store.isHost {
+                                    Menu {
+                                        Button("Slett", role: .destructive) { Task { await store.deletePost(p) } }
+                                    } label: { Image(systemName: "ellipsis").padding(6) }
+                                }
                             }
-                            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                            .foregroundStyle(p.pinned ? Theme.cream : Theme.ink)
-                            .background(p.pinned ? Theme.ink : Theme.card)
-                            .overlay(Rectangle().stroke(Theme.line))
+                            .foregroundStyle(p.pinned ? Theme.cream : Theme.red)
                         }
-                    }.padding(20)
-                }
-                .scrollDismissesKeyboard(.interactively)
-                HStack {
-                    TextField("Skriv til alle …", text: $text).padding(12).background(Color.white).overlay(Rectangle().stroke(Theme.line))
-                    Button { store.post(text); text = ""; hideKeyboard() } label: {
-                        Image(systemName: "arrow.up").frame(width: 44, height: 44).background(Theme.red).foregroundStyle(Theme.cream)
-                    }.disabled(text.isEmpty).accessibilityLabel("Send")
-                }
-                .padding(12).background(Theme.card)
+                        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                        .foregroundStyle(p.pinned ? Theme.cream : Theme.ink)
+                        .background(p.pinned ? Theme.ink : Theme.card)
+                        .overlay(Rectangle().stroke(Theme.line))
+                    }
+                }.padding(20)
             }
-            .background(Theme.cream.ignoresSafeArea())
-            .foregroundStyle(Theme.ink)
+            .scrollDismissesKeyboard(.interactively)
+            .refreshable { await store.loadPosts() }
+
+            VStack(spacing: 8) {
+                if attaching || media != nil { MediaPickerField(media: $media) }
+                HStack {
+                    Button { attaching.toggle() } label: {
+                        Image(systemName: "photo").frame(width: 44, height: 44).overlay(Rectangle().stroke(Theme.line))
+                    }.accessibilityLabel("Legg til bilde eller video")
+                    TextField("Skriv til alle …", text: $text, axis: .vertical).lineLimit(1...4)
+                        .padding(12).background(Color.white).overlay(Rectangle().stroke(Theme.line))
+                    Button {
+                        sending = true
+                        Task {
+                            if await store.post(text: text, media: media) {
+                                text = ""; media = nil; attaching = false; hideKeyboard()
+                            }
+                            sending = false
+                        }
+                    } label: {
+                        Group { if sending { ProgressView().tint(Theme.cream) } else { Image(systemName: "arrow.up") } }
+                            .frame(width: 44, height: 44).background(Theme.red).foregroundStyle(Theme.cream)
+                    }
+                    .disabled(sending || (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && media == nil))
+                    .accessibilityLabel("Send")
+                }
+            }
+            .padding(12).background(Theme.card)
+        }
+        .background(Theme.cream.ignoresSafeArea())
+        .foregroundStyle(Theme.ink)
+        .task { await store.loadPosts() }
     }
 }
 
