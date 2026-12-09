@@ -55,9 +55,9 @@ struct HostMessage: Identifiable {
     var kind: String   // "Avmelding" / "Beskjed"
 }
 
-/// Prototype store: example data, kept on the phone. A shared backend replaces this later.
 enum AppTab: Hashable { case home, songs, memories, wall, last }
 
+/// Prototype store: example data, kept on the phone. A shared backend replaces this later.
 @MainActor
 final class Store: ObservableObject {
     // Example invite codes. Real codes come from the guest list on the server.
