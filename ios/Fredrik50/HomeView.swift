@@ -14,7 +14,6 @@ struct HomeView: View {
                     .font(.system(size: 14)).opacity(0.85)
                 HStack(spacing: 8) {
                     rsvpButton("Jeg kommer!", .coming)
-                    rsvpButton("Kanskje", .maybe)
                     rsvpButton("Kan ikke", .declined)
                 }
             }

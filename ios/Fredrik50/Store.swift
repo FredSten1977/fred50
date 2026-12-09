@@ -12,7 +12,7 @@ struct Guest: Codable, Equatable, Identifiable {
     var firstName: String { name.components(separatedBy: " ").first ?? name }
 }
 
-enum RSVP: String { case coming, maybe, declined }
+enum RSVP: String { case coming, declined }
 
 enum SongList: String, CaseIterable, Identifiable {
     case early, late, dj
@@ -147,7 +147,8 @@ final class Store: ObservableObject {
 
     var isHost: Bool { guest?.isHost ?? false }
     var isToastmaster: Bool { guest?.isToastmaster ?? false }
-    var rsvp: RSVP { RSVP(rawValue: guest?.rsvp ?? "") ?? .coming }
+    /// nil når gjesten ikke har svart ennå (også gamle «kanskje»-svar), så ingen knapp er valgt.
+    var rsvp: RSVP? { RSVP(rawValue: guest?.rsvp ?? "") }
 
     private func save(_ g: Guest) {
         guest = g
