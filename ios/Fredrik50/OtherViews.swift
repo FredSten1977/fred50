@@ -4,7 +4,7 @@ struct MemoriesView: View {
     @EnvironmentObject var store: Store
     @State private var filter: Int?          // nil = alle år
     @State private var adding = false
-    @State private var year = 1995
+    @State private var year: Int? = 1995   // nil = uten årstall
     @State private var newText = ""
     @State private var media: PickedMedia?
     @State private var saving = false
@@ -12,25 +12,26 @@ struct MemoriesView: View {
 
     var body: some View {
         Screen(title: "Minner") {
-            Text("Bilder og historier fra Fredriks 50 år. Velg året minnet er fra.")
+            Text("Bilder og historier fra Fredriks 50 år. Velg året minnet er fra, eller «Uten årstall» hvis du ikke husker.")
                 .font(.system(size: 15)).foregroundStyle(Theme.muted)
 
             if adding {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("NYTT MINNE").font(Theme.title(18)).tracking(1)
                     Picker("År", selection: $year) {
-                        ForEach(allYears, id: \.self) { Text(String($0)).tag($0) }
+                        Text("Uten årstall").tag(Int?.none)
+                        ForEach(allYears, id: \.self) { Text(String($0)).tag(Int?.some($0)) }
                     }
                     .pickerStyle(.wheel).frame(height: 110)
                     MediaPickerField(media: $media, allowVideo: false)
-                    TextField("Hva husker du fra \(String(year))?", text: $newText, axis: .vertical).lineLimit(3...6)
+                    TextField(year.map { "Hva husker du fra \(String($0))?" } ?? "Hva husker du?", text: $newText, axis: .vertical).lineLimit(3...6)
                         .padding(10).background(Color.white).overlay(Rectangle().stroke(Theme.line))
                     HStack {
                         Button(saving ? "Lagrer …" : "Legg til") {
                             saving = true
                             Task {
                                 if await store.addMemory(year: year, text: newText, media: media) {
-                                    newText = ""; media = nil; adding = false; filter = year; hideKeyboard()
+                                    newText = ""; media = nil; adding = false; filter = year; hideKeyboard()  // uten årstall → «Alle»
                                 }
                                 saving = false
                             }
@@ -44,7 +45,7 @@ struct MemoriesView: View {
                 Button("Legg til bilde og tekst") { adding = true }.buttonStyle(PrimaryButton(color: Theme.red))
             }
 
-            let years = Array(Set(store.memories.map(\.year))).sorted()
+            let years = Array(Set(store.memories.compactMap(\.year))).sorted()
             if !years.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -63,9 +64,14 @@ struct MemoriesView: View {
                         if m.mediaUrl != nil {
                             RemoteMedia(path: m.mediaUrl, type: m.mediaType, height: 220)
                         } else {
-                            PhotoTile(seed: m.year).frame(height: 90)
+                            PhotoTile(seed: m.year ?? m.id).frame(height: 90)
                         }
-                        Text(String(m.year)).font(Theme.title(40)).foregroundStyle(Theme.cream).shadow(radius: 4).padding(12)
+                        if let y = m.year {
+                            Text(String(y)).font(Theme.title(40)).foregroundStyle(Theme.cream).shadow(radius: 4).padding(12)
+                        }
+                    }
+                    if store.isHost, m.mediaType == "image", let path = m.mediaUrl {
+                        OriginalDownloadButton(path: path)
                     }
                     if !m.text.isEmpty { Text(m.text).font(.system(size: 16)) }
                     Text(m.author).font(.system(size: 13)).foregroundStyle(Theme.muted)

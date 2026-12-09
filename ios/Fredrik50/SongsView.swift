@@ -131,9 +131,14 @@ struct TrackRow<Trailing: View>: View {
 
 struct SongRow: View {
     let song: Song
+    @State private var listening = false
     var body: some View {
         TrackRow(imageURL: song.imageUrl, title: song.title, subtitle: "\(song.artist) · ønsket av \(song.by)") {
-            Link(destination: song.spotifyURL) { Image(systemName: "play.circle").font(.title2) }
+            Button { listening = true } label: { Image(systemName: "play.circle").font(.title2) }
+                .accessibilityLabel("Lytt på \(song.title)")
+        }
+        .sheet(isPresented: $listening) {
+            SpotifyPreviewSheet(spotifyId: song.spotifyId, title: song.title, artist: song.artist)
         }
     }
 }
