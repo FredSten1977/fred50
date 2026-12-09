@@ -39,6 +39,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         if notification.request.content.userInfo["tab"] as? String == "messages" {
             await store?.loadMessages()
         }
-        [.banner, .sound, .list]
+        return [.banner, .sound, .list]
     }
 }
