@@ -20,6 +20,8 @@ npm run typecheck && npm test
 | `GET/POST /messages` | Melding fra gjest til vert |
 | `POST /messages/:id/reply` | Verten svarer på en melding (push til gjesten) |
 | `POST /messages/replies/seen` | Gjesten har sett svarene fra verten |
+| `GET/POST/DELETE /greetings/mine` | Gjestens egen hilsen til Fredrik |
+| `GET /greetings` | Hilsenboken (bare verten) |
 | `GET/POST /broadcasts` | Beskjed fra verten til alle (push) |
 | `GET/POST/DELETE /guests` | Verten lager gjester, som får hver sin kode |
 | `POST /devices` | Registrerer iPhonen for push |
