@@ -9,6 +9,18 @@ enum Theme {
     static let sand = Color(red: 0.804, green: 0.733, blue: 0.627)    // #cdbba0
     static let red = Color(red: 0.561, green: 0.055, blue: 0.055)     // #8f0e0e
 
+    // Toner til 3D-flatene på Hjem (lys/skygge av de samme fargene).
+    static let brown = Color(red: 0.420, green: 0.353, blue: 0.243)      // #6b5a3e
+    static let paper = Color(red: 0.925, green: 0.898, blue: 0.847)      // #ece5d8
+    static let paperDark = Color(red: 0.839, green: 0.784, blue: 0.686)  // #d6c8af
+    static let oliveLight = Color(red: 0.239, green: 0.290, blue: 0.224) // #3d4a39
+    static let oliveTile = Color(red: 0.290, green: 0.341, blue: 0.271)  // #4a5745
+    static let oliveDark = Color(red: 0.145, green: 0.180, blue: 0.137)  // #252e23
+    static let oliveDeep = Color(red: 0.114, green: 0.141, blue: 0.106)  // #1d241b
+    static let redLight = Color(red: 0.659, green: 0.094, blue: 0.094)   // #a81818
+    static let redDark = Color(red: 0.392, green: 0.035, blue: 0.035)    // #640909
+    static let blush = Color(red: 0.941, green: 0.788, blue: 0.788)      // #f0c9c9
+
     static func title(_ size: CGFloat = 32) -> Font { .system(size: size, weight: .regular, design: .serif) }
 }
 
