@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetReconcileThrottle } from "../src/playlists";
 import { type TestApp, createApp } from "./helpers/worker";
 
 const HOST = "5050";
@@ -24,6 +25,7 @@ function spotifyTrack(id = TRACK_ID) {
 
 let app: TestApp;
 beforeEach(() => {
+  resetReconcileThrottle();
   app = createApp({ SPOTIFY_CLIENT_ID: "id", SPOTIFY_CLIENT_SECRET: "secret" });
   seedGuests(app);
   vi.stubGlobal(
@@ -221,6 +223,99 @@ describe("Spotify-spillelister", () => {
     const status = (await app.call("GET", "/spotify/status", { token: host })).json;
     expect(status).toMatchObject({ connected: true, spotify_user: "fred", waiting: 0 });
     expect(status.playlists[0]).toMatchObject({ list: "early", collaborative: false, owned: true });
+  });
+});
+
+describe("sletting direkte i Spotify", () => {
+  const EARLY = "6XAdE8Ar93M129mgEzJfVp";
+  const DJ = "7bseuB2jDFZwudh2sJ1g0r";
+  const OTHER = "1301WleyT98MSxVHPZCA6M";
+  // Hva som ligger i hver Spotify-liste. null = listen kan ikke leses.
+  let lists: Record<string, string[] | null>;
+  beforeEach(() => {
+    lists = {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const method = init?.method ?? "GET";
+        if (url.startsWith("https://accounts.spotify.com/api/token")) {
+          return Response.json({ access_token: "user-token", refresh_token: "refresh", expires_in: 3600 });
+        }
+        if (url.endsWith("/v1/me")) return Response.json({ id: "fred" });
+        if (url.includes("/v1/tracks/")) return Response.json(spotifyTrack(url.split("/v1/tracks/")[1].split("?")[0]));
+        const m = url.match(/\/v1\/playlists\/(\w+)\/items/);
+        if (m) {
+          const id = m[1];
+          const uris = (init?.body ? JSON.parse(String(init.body)) : {}) as { uris?: string[]; items?: { uri: string }[] };
+          if (method === "POST") lists[id] = [...(lists[id] ?? []), ...uris.uris!.map((u) => u.split(":")[2])];
+          if (method === "DELETE") lists[id] = (lists[id] ?? []).filter((t) => !uris.items!.some((i) => i.uri.endsWith(t)));
+          if (method === "GET") {
+            if (lists[id] === null) return new Response("nope", { status: 500 });
+            return Response.json({ items: (lists[id] ?? []).map((t) => ({ item: { id: t } })), next: null });
+          }
+          return Response.json({ snapshot_id: "s" });
+        }
+        throw new Error(`Uventet fetch ${method} ${url}`);
+      }),
+    );
+  });
+
+  async function setup() {
+    const kari = await app.login(KARI);
+    const host = await app.login(HOST);
+    const c = await app.call("POST", "/spotify/connect", { token: host });
+    const state = new URL(c.json.url).searchParams.get("state");
+    await app.call("GET", `/spotify/callback?code=abc&state=${state}`);
+    const ids: number[] = [];
+    for (const t of [TRACK_ID, OTHER]) {
+      const s = await app.call("POST", "/songs", { token: kari, body: { spotify_id: t } });
+      await app.call("POST", `/songs/${s.json.song.id}/decision`, { token: host, body: { list: "early" } });
+      ids.push(s.json.song.id);
+    }
+    expect(lists[EARLY]).toEqual([TRACK_ID, OTHER]);
+    return { kari, host, ids };
+  }
+
+  it("en låt slettet i Spotify forsvinner fra listen i appen", async () => {
+    const { kari } = await setup();
+    lists[EARLY] = [OTHER];
+    resetReconcileThrottle();
+    const songs = (await app.call("GET", "/songs", { token: kari })).json;
+    expect(songs.lists.early.map((s: any) => s.spotify_id)).toEqual([OTHER]);
+    expect(app.sql.prepare("SELECT status, playlist_synced FROM songs WHERE spotify_id = ?").get(TRACK_ID)).toMatchObject({ status: "removed", playlist_synced: null });
+    // Låten legges ikke inn igjen, og kan ikke foreslås på nytt.
+    expect(lists[EARLY]).toEqual([OTHER]);
+    expect((await app.call("POST", "/songs", { token: kari, body: { spotify_id: TRACK_ID } })).status).toBe(409);
+  });
+
+  it("en låt flyttet til en annen Fred50-liste i Spotify flyttes også i appen", async () => {
+    const { kari } = await setup();
+    lists[EARLY] = [OTHER];
+    lists[DJ] = [TRACK_ID];
+    resetReconcileThrottle();
+    const songs = (await app.call("GET", "/songs", { token: kari })).json;
+    expect(songs.lists.dj.map((s: any) => s.spotify_id)).toEqual([TRACK_ID]);
+    expect(songs.lists.early.map((s: any) => s.spotify_id)).toEqual([OTHER]);
+    expect(lists[DJ]).toEqual([TRACK_ID]);
+  });
+
+  it("sletter ingenting når en liste ikke kan leses", async () => {
+    const { kari, host } = await setup();
+    lists[EARLY] = [];
+    lists[DJ] = null;
+    resetReconcileThrottle();
+    const songs = (await app.call("GET", "/songs", { token: kari })).json;
+    expect(songs.lists.early).toHaveLength(2);
+    const sync = (await app.call("POST", "/spotify/sync", { token: host })).json;
+    expect(sync.fromSpotify).toMatchObject({ ok: false, removed: 0 });
+  });
+
+  it("verten kan hente endringene med en gang via /spotify/sync", async () => {
+    const { host } = await setup();
+    lists[EARLY] = [];
+    const sync = (await app.call("POST", "/spotify/sync", { token: host })).json;
+    expect(sync.fromSpotify).toMatchObject({ ok: true, removed: 2 });
+    expect(sync).toMatchObject({ ok: true, added: 0 });
   });
 });
 

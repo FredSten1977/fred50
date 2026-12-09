@@ -124,6 +124,102 @@ export async function syncPlaylists(env: Env): Promise<SyncResult> {
   return out;
 }
 
+/** Låt-ID-ene som faktisk ligger i en Spotify-liste nå, eller null hvis listen ikke kunne leses. */
+async function playlistTrackIds(token: string, playlistId: string): Promise<Set<string> | null> {
+  const ids = new Set<string>();
+  let next: string | null = `${API}/playlists/${playlistId}/items?limit=50`;
+  for (let pages = 0; next && pages < 40; pages++) {
+    const res = await fetch(next, { headers: { authorization: `Bearer ${token}` } });
+    if (!res.ok) {
+      console.error(`Spotify GET playlist ${playlistId} ${res.status}`);
+      return null;
+    }
+    const j = (await res.json().catch(() => null)) as {
+      items?: { item?: { id?: string | null } | null; track?: { id?: string | null } | null }[];
+      next?: string | null;
+    } | null;
+    // Uten en items-liste vet vi ikke hva som ligger der, og da sletter vi ingenting.
+    if (!j || !Array.isArray(j.items)) return null;
+    for (const it of j.items) {
+      const id = (it.item ?? it.track)?.id;
+      if (id) ids.add(id);
+    }
+    next = j.next ?? null;
+  }
+  return next ? null : ids;
+}
+
+export interface ReconcileResult {
+  ok: boolean;
+  removed: number;
+  moved: number;
+  error?: string;
+}
+
+/**
+ * Speiler endringer Fredrik gjør direkte i Spotify tilbake til appen:
+ * en låt han har slettet fra listen forsvinner fra listen i appen (status «removed»),
+ * og en låt han har flyttet til en av de andre Fred50-listene flyttes også i appen.
+ * Bare låter backenden selv har lagt inn (playlist_synced = list) vurderes, og en liste
+ * som ikke kan leses hoppes over, så en feil hos Spotify aldri tømmer listene.
+ */
+export async function reconcilePlaylists(env: Env): Promise<ReconcileResult> {
+  const out: ReconcileResult = { ok: true, removed: 0, moved: 0 };
+  // Hent radene før listene, så en låt som legges inn mens vi leser ikke feilaktig fjernes.
+  const r = await env.DB.prepare(
+    "SELECT id, spotify_id, list FROM songs WHERE status = 'approved' AND list IS NOT NULL AND playlist_synced = list",
+  ).all<{ id: number; spotify_id: string; list: string }>();
+  if (r.results.length === 0) return out;
+  try {
+    const token = await userToken(env);
+    const entries = await Promise.all(Object.entries(PLAYLISTS).map(async ([list, p]) => [list, await playlistTrackIds(token, p.id)] as const));
+    const contents = Object.fromEntries(entries) as Record<string, Set<string> | null>;
+    if (entries.some(([, ids]) => ids === null)) out.ok = false;
+    for (const s of r.results) {
+      const here = contents[s.list];
+      if (!here || here.has(s.spotify_id)) continue;
+      // Ligger den i en annen Fred50-liste, har Fredrik flyttet den.
+      const other = entries.find(([list, ids]) => list !== s.list && ids?.has(s.spotify_id));
+      if (other) {
+        await env.DB.prepare("UPDATE songs SET list = ?, playlist_synced = ? WHERE id = ? AND status = 'approved' AND playlist_synced = ?")
+          .bind(other[0], other[0], s.id, s.list)
+          .run();
+        out.moved++;
+      } else if (entries.every(([, ids]) => ids !== null)) {
+        await env.DB.prepare("UPDATE songs SET status = 'removed', playlist_synced = NULL, decided_at = ? WHERE id = ? AND status = 'approved' AND playlist_synced = ?")
+          .bind(now(), s.id, s.list)
+          .run();
+        out.removed++;
+      }
+    }
+  } catch (e) {
+    if (!(e instanceof HttpError)) throw e;
+    out.ok = false;
+    out.error = e.message;
+  }
+  if (!out.ok && !out.error) out.error = "En av Spotify-listene kunne ikke leses";
+  return out;
+}
+
+const RECONCILE_EVERY_MS = 30_000;
+let lastReconcile = 0;
+
+/** Som reconcilePlaylists, men høyst hvert 30. sekund og uten å kaste feil (brukes når låtlistene lastes). */
+export async function reconcileIfDue(env: Env): Promise<void> {
+  if (Date.now() - lastReconcile < RECONCILE_EVERY_MS) return;
+  lastReconcile = Date.now();
+  try {
+    await reconcilePlaylists(env);
+  } catch (e) {
+    console.error("Synk fra Spotify feilet", e);
+  }
+}
+
+/** Bare for tester. */
+export function resetReconcileThrottle() {
+  lastReconcile = 0;
+}
+
 function page(title: string, msg: string, status = 200) {
   const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
   return new Response(
@@ -212,13 +308,15 @@ export const playlistRoutes: Route[] = [
       return out;
     },
   ],
-  // Prøv igjen for låter som ikke kom inn (f.eks. godkjent før Spotify ble koblet til).
+  // Hent endringer Fredrik har gjort i Spotify, og prøv igjen for låter som ikke kom inn
+  // (f.eks. godkjent før Spotify ble koblet til).
   [
     "POST",
     "/spotify/sync",
     async (ctx) => {
       requireHost(ctx);
-      return syncPlaylists(ctx.env);
+      const fromSpotify = await reconcilePlaylists(ctx.env);
+      return { ...(await syncPlaylists(ctx.env)), fromSpotify };
     },
   ],
 ];
