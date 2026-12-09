@@ -6,10 +6,12 @@ compatibility_date = "2026-11-01"
 # Spotify-appen «Fredrik 50» (Client ID er ikke hemmelig).
 SPOTIFY_CLIENT_ID = "5fd69f81f1d640aca7723d56edf4d31d"
 APNS_TEAM_ID = "F2UZ6AQA9R"
+# APNs-nøkkelen «Fredrik 50 push» (egen for denne appen). Selve nøkkelen er hemmeligheten APNS_KEY.
+APNS_KEY_ID = "6Y9CP7SZ58"
 APNS_TOPIC = "no.fredrik50.app"
 
 # Hemmeligheter (settes av deploy fra GitHub-hemmelighetene, eller med
-# npx wrangler secret put NAVN): SPOTIFY_CLIENT_SECRET, APNS_KEY, APNS_KEY_ID.
+# npx wrangler secret put NAVN): SPOTIFY_CLIENT_SECRET og APNS_KEY.
 # Lokalt: legg dem i .dev.vars.
 
 [[d1_databases]]
