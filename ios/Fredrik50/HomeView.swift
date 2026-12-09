@@ -383,14 +383,15 @@ struct RSVPToggle: View {
 
 /// Stor «50» som ser preget inn i papiret.
 struct EmbossedFifty: View {
+    var size: CGFloat = 104
     var body: some View {
         Text("50")
-            .font(.system(size: 104, weight: .black, design: .serif))
+            .font(.system(size: size, weight: .black, design: .serif))
             .foregroundStyle(Theme.paperDark)
             .shadow(color: .white, radius: 0, x: -1, y: -1)
             .shadow(color: Theme.sand, radius: 0, x: 1.5, y: 1.5)
             .shadow(color: Theme.ink.opacity(0.22), radius: 6, x: 3, y: 4)
-            .frame(height: 84)
+            .frame(height: size * 0.81)
             .accessibilityHidden(true)
     }
 }
@@ -511,41 +512,7 @@ struct PinnedNote: View {
     }
 }
 
-struct RaisedButton: ButtonStyle {
-    var color: Color = Theme.ink
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 16, weight: .semibold))
-            .foregroundStyle(Theme.cream)
-            .frame(maxWidth: .infinity, minHeight: 50)
-            .background(color, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .bevel(cornerRadius: 14, light: 0.25)
-            .shadow(color: color.opacity(0.5), radius: configuration.isPressed ? 2 : 8,
-                    y: configuration.isPressed ? 1 : 6)
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-    }
-}
-
 extension View {
-    /// Lys kant øverst og mørk kant nederst, så flaten ser hevet ut.
-    func bevel(cornerRadius: CGFloat, light: Double = 0.2, dark: Color = .black.opacity(0.3)) -> some View {
-        overlay {
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(LinearGradient(colors: [.white.opacity(light), .clear, .clear, dark],
-                                             startPoint: .top, endPoint: .bottom), lineWidth: 2)
-        }
-    }
-
-    /// Lyst, hevet kort i papirfarge.
-    func bevelCard() -> some View {
-        padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(LinearGradient(colors: [Theme.card, Theme.paper], startPoint: .top, endPoint: .bottom),
-                        in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .bevel(cornerRadius: 20, light: 1, dark: Theme.paperDark)
-            .shadow(color: Theme.ink.opacity(0.22), radius: 10, y: 8)
-    }
-
     /// Kortene i karusellen vippes litt i 3D når de glir inn og ut av skjermen.
     func tilt() -> some View {
         scrollTransition(.interactive, axis: .horizontal) { content, phase in

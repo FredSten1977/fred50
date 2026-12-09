@@ -11,7 +11,7 @@ struct MemoriesView: View {
     let allYears = Array((1976...2027).reversed())
 
     var body: some View {
-        Screen(title: "Minner") {
+        Screen(title: "Minner", eyebrow: "50 år med Fredrik") {
             Text("Bilder og historier fra Fredriks 50 år. Velg året minnet er fra, eller «Uten årstall» hvis du ikke husker.")
                 .font(.system(size: 15)).foregroundStyle(Theme.muted)
 
@@ -25,7 +25,7 @@ struct MemoriesView: View {
                     .pickerStyle(.wheel).frame(height: 110)
                     MediaPickerField(media: $media, allowVideo: false)
                     TextField(year.map { "Hva husker du fra \(String($0))?" } ?? "Hva husker du?", text: $newText, axis: .vertical).lineLimit(3...6)
-                        .padding(10).background(Color.white).overlay(Rectangle().stroke(Theme.line))
+                        .field(padding: 10)
                     HStack {
                         Button(saving ? "Lagrer …" : "Legg til") {
                             saving = true
@@ -52,6 +52,7 @@ struct MemoriesView: View {
                         chip("Alle", on: filter == nil) { filter = nil }
                         ForEach(years, id: \.self) { y in chip(String(y), on: filter == y) { filter = y } }
                     }
+                    .padding(.vertical, 6).padding(.horizontal, 2)
                 }
             }
             let items = store.memories.filter { filter == nil || $0.year == filter }
@@ -61,11 +62,14 @@ struct MemoriesView: View {
             ForEach(items) { m in
                 VStack(alignment: .leading, spacing: 8) {
                     ZStack(alignment: .topLeading) {
-                        if m.mediaUrl != nil {
-                            RemoteMedia(path: m.mediaUrl, type: m.mediaType, height: 220)
-                        } else {
-                            PhotoTile(seed: m.year ?? m.id).frame(height: 90)
+                        Group {
+                            if m.mediaUrl != nil {
+                                RemoteMedia(path: m.mediaUrl, type: m.mediaType, height: 220)
+                            } else {
+                                PhotoTile(seed: m.year ?? m.id).frame(height: 90)
+                            }
                         }
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         if let y = m.year {
                             Text(String(y)).font(Theme.title(40)).foregroundStyle(Theme.cream).shadow(radius: 4).padding(12)
                         }
@@ -84,10 +88,7 @@ struct MemoriesView: View {
 
     private func chip(_ label: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(label, action: action)
-            .font(Theme.title(15)).padding(.horizontal, 14).frame(minHeight: 40)
-            .background(on ? Theme.ink : Theme.card)
-            .foregroundStyle(on ? Theme.cream : Theme.ink)
-            .overlay(Rectangle().stroke(Theme.line))
+            .buttonStyle(ChipButton(on: on))
     }
 }
 
@@ -102,7 +103,7 @@ struct WallView: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Heading(text: "Wallen")
+                    ScreenHeader(title: "Wallen", eyebrow: "Hils på de andre")
                     if store.posts.isEmpty {
                         Text("Ingen innlegg ennå. Si hei til de andre gjestene!").font(.system(size: 15)).foregroundStyle(Theme.muted)
                     }
@@ -110,7 +111,10 @@ struct WallView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             if p.pinned { Text("Festet av Fredrik").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.cream.opacity(0.8)) }
                             Text("\(p.author) · \(relativeTime(p.createdAt))").font(.system(size: 13, weight: .semibold)).opacity(0.8)
-                            if p.mediaUrl != nil { RemoteMedia(path: p.mediaUrl, type: p.mediaType) }
+                            if p.mediaUrl != nil {
+                                RemoteMedia(path: p.mediaUrl, type: p.mediaType)
+                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            }
                             if !p.text.isEmpty { Text(p.text).font(.system(size: 15)) }
                             HStack {
                                 Button { Task { await store.toggleLike(p) } } label: {
@@ -125,12 +129,10 @@ struct WallView: View {
                             }
                             .foregroundStyle(p.pinned ? Theme.cream : Theme.red)
                         }
-                        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                        .foregroundStyle(p.pinned ? Theme.cream : Theme.ink)
-                        .background(p.pinned ? Theme.ink : Theme.card)
-                        .overlay(Rectangle().stroke(Theme.line))
+                        .wallCard(pinned: p.pinned)
                     }
-                }.padding(20)
+                }
+                .padding(.horizontal, 22).padding(.top, 20).padding(.bottom, 24)
             }
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await store.loadPosts() }
@@ -139,10 +141,12 @@ struct WallView: View {
                 if attaching || media != nil { MediaPickerField(media: $media) }
                 HStack {
                     Button { attaching.toggle() } label: {
-                        Image(systemName: "photo").frame(width: 44, height: 44).overlay(Rectangle().stroke(Theme.line))
+                        Image(systemName: "photo").frame(width: 44, height: 44)
+                            .softButtonFace(minHeight: 44, radius: 22)
+                            .frame(width: 44)
                     }.accessibilityLabel("Legg til bilde eller video")
                     TextField("Skriv til alle …", text: $text, axis: .vertical).lineLimit(1...4)
-                        .padding(12).background(Color.white).overlay(Rectangle().stroke(Theme.line))
+                        .field()
                     Button {
                         sending = true
                         Task {
@@ -153,13 +157,23 @@ struct WallView: View {
                         }
                     } label: {
                         Group { if sending { ProgressView().tint(Theme.cream) } else { Image(systemName: "arrow.up") } }
-                            .frame(width: 44, height: 44).background(Theme.red).foregroundStyle(Theme.cream)
+                            .frame(width: 44, height: 44).foregroundStyle(Theme.cream)
+                            .background(Circle().fill(LinearGradient(colors: [Theme.redLight, Theme.red, Theme.redDark],
+                                                                     startPoint: .topLeading, endPoint: .bottomTrailing)))
+                            .bevel(cornerRadius: 22, light: 0.25)
+                            .shadow(color: Theme.red.opacity(0.45), radius: 6, y: 4)
                     }
                     .disabled(sending || (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && media == nil))
                     .accessibilityLabel("Send")
                 }
             }
-            .padding(12).background(Theme.card)
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .background {
+                LinearGradient(colors: [Theme.card, Theme.paper], startPoint: .top, endPoint: .bottom)
+                    .overlay(alignment: .top) { Rectangle().fill(Color.white).frame(height: 1) }
+                    .shadow(color: Theme.ink.opacity(0.15), radius: 8, y: -4)
+                    .ignoresSafeArea(edges: .bottom)
+            }
         }
         .background(Theme.cream.ignoresSafeArea())
         .foregroundStyle(Theme.ink)
@@ -169,13 +183,21 @@ struct WallView: View {
 
 struct InfoView: View {
     var body: some View {
-        Screen(title: "Lørdag 24. april") {
+        Screen(title: "Lørdag 24. april", eyebrow: "Praktisk info") {
             Text("Kl. 17.00 · Møllefossen Café\nLilleakerveien 2 E, 0283 Oslo").font(.system(size: 15)).foregroundStyle(Theme.muted)
             Link(destination: URL(string: "https://maps.apple.com/?q=M%C3%B8llefossen%20Caf%C3%A9&address=Lilleakerveien%202E,%200283%20Oslo")!) {
                 Label("Vis veien i Kart", systemImage: "map").frame(maxWidth: .infinity)
             }.buttonStyle(PrimaryButton())
             HStack(spacing: 14) {
-                Text("4").font(Theme.title(40)).foregroundStyle(Theme.red).frame(width: 50)
+                Text("4").font(Theme.title(34).weight(.bold)).foregroundStyle(Theme.red)
+                    .frame(width: 58, height: 64)
+                    .background {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.sand)
+                            .overlay(alignment: .top) {
+                                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.cream).padding(.bottom, 3)
+                            }
+                            .shadow(color: .black.opacity(0.3), radius: 5, y: 4)
+                    }
                 VStack(alignment: .leading) {
                     Text("Din plass, avsløres kl. 17").font(.system(size: 13)).foregroundStyle(Theme.muted)
                     Text("Bord 4, ved vinduet").font(.system(size: 16, weight: .semibold))
@@ -197,5 +219,12 @@ struct InfoView: View {
             Text(h).font(.system(size: 15, weight: .semibold))
             Text(b).font(.system(size: 13)).foregroundStyle(Theme.muted)
         }.frame(maxWidth: .infinity, minHeight: 90, alignment: .topLeading).card()
+    }
+}
+
+private extension View {
+    /// Innlegg på Wall: festede innlegg er mørke oliven-kort, resten lyse papirkort.
+    @ViewBuilder func wallCard(pinned: Bool) -> some View {
+        if pinned { oliveCard(padding: 14) } else { bevelCard(padding: 14) }
     }
 }
