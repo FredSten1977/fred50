@@ -75,8 +75,43 @@ cd backend && npm run typecheck && npm test
 - **Backend:** deployes automatisk ved merge til main
   (`.github/workflows/deploy-backend.yml`). Kan også startes manuelt under
   *Actions › Deploy backend › Run workflow*.
+- **Test i TestFlight før merge:** se «Samlet test-deploy» under.
 - **iOS:** bygges og sjekkes på hver PR. Opplasting til TestFlight gjøres fra
   Macen, se [ios/README.md](ios/README.md). Hvert bygg får nytt byggnummer.
+
+## Samlet test-deploy (backend som testes før merge)
+
+Det finnes bare én produksjons-backend. Deployer du én gren for seg, overskriver
+den alt som andre grener har deployet før merge (slik tale-backenden forsvant
+9. desember). Derfor:
+
+1. **Deploy aldri en feature- eller fix-gren direkte.** Bruk den felles grenen
+   `deploy/samlet-test`.
+2. Oppdater den med siste main og *alle* backend-grener som er under test
+   (åpne backend-PR-er Fred tester i TestFlight), pluss din egen:
+   ```bash
+   git fetch origin
+   git switch -C deploy/samlet-test origin/deploy/samlet-test   # finnes den ikke: origin/main
+   git merge origin/main
+   git merge origin/feature/min-backend-gren   # én merge per gren som testes
+   cd backend && npm run typecheck && npm test
+   git push origin deploy/samlet-test
+   ```
+   Løs konflikter i grenen (typisk importer og ruter i `backend/src/index.ts`),
+   ikke i feature-grenene.
+3. Start deploy med Freds ok: *Actions › Deploy backend › Run workflow* med
+   gren `deploy/samlet-test` (eller
+   `gh api -X POST repos/fredsten1977/fred50/actions/workflows/deploy-backend.yml/dispatches -f ref=deploy/samlet-test`).
+4. Skriv i PR-en at den er med i samlet test-deploy.
+5. Når en PR er merget til main, deployes main automatisk. Main mangler da de
+   andre grenene som er under test, så kjør steg 2 og 3 på nytt rett etter
+   hver merge til main som rører `backend/`.
+6. Migreringer fra grener under test kjører i produksjon før merge. De må
+   derfor tåle at grenen aldri merges, og nummeret skal ikke endres etterpå
+   (D1 husker migreringer på filnavn).
+
+iOS-bygg til TestFlight lages på samme måte fra en `build/bygg-N`-gren som
+merger alle app-grenene som testes.
 
 ## Engangsoppsett (repo-eier)
 
