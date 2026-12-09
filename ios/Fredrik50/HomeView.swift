@@ -48,7 +48,7 @@ struct HomeView: View {
                 Spacer()
             }
 
-            NavigationLink { SongsView() } label: {
+            Button { store.selectedTab = .songs } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "music.note").font(.title2)
                     VStack(alignment: .leading) {

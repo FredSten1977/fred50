@@ -33,16 +33,17 @@ struct RootView: View {
 struct MainTabs: View {
     @EnvironmentObject var store: Store
     var body: some View {
-        TabView {
-            HomeView().tabItem { Label("Hjem", systemImage: "house") }
-            SongsView().tabItem { Label("Låter", systemImage: "music.note.list") }
-            MemoriesView().tabItem { Label("Minner", systemImage: "photo.on.rectangle") }
-            WallView().tabItem { Label("Wall", systemImage: "bubble.left.and.bubble.right") }
+        TabView(selection: $store.selectedTab) {
+            TabRoot { HomeView() }.tabItem { Label("Hjem", systemImage: "house") }.tag(AppTab.home)
+            TabRoot { SongsView() }.tabItem { Label("Låter", systemImage: "music.note.list") }.tag(AppTab.songs)
+            TabRoot { MemoriesView() }.tabItem { Label("Minner", systemImage: "photo.on.rectangle") }.tag(AppTab.memories)
+            TabRoot { WallView() }.tabItem { Label("Wall", systemImage: "bubble.left.and.bubble.right") }.tag(AppTab.wall)
             if store.isHost {
-                HostView().tabItem { Label("Vert", systemImage: "megaphone") }
+                TabRoot { HostView() }.tabItem { Label("Vert", systemImage: "megaphone") }.tag(AppTab.last)
             } else {
-                InfoView().tabItem { Label("Praktisk", systemImage: "mappin.and.ellipse") }
+                TabRoot { InfoView() }.tabItem { Label("Praktisk", systemImage: "mappin.and.ellipse") }.tag(AppTab.last)
             }
         }
+        .onChange(of: store.selectedTab) { hideKeyboard() }
     }
 }

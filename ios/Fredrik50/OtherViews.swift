@@ -55,8 +55,7 @@ struct WallView: View {
     @EnvironmentObject var store: Store
     @State private var text = ""
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
+        VStack(spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         Heading(text: "Wallen")
@@ -77,9 +76,10 @@ struct WallView: View {
                         }
                     }.padding(20)
                 }
+                .scrollDismissesKeyboard(.interactively)
                 HStack {
                     TextField("Skriv til alle …", text: $text).padding(12).background(Color.white).overlay(Rectangle().stroke(Theme.line))
-                    Button { store.post(text); text = "" } label: {
+                    Button { store.post(text); text = ""; hideKeyboard() } label: {
                         Image(systemName: "arrow.up").frame(width: 44, height: 44).background(Theme.red).foregroundStyle(Theme.cream)
                     }.disabled(text.isEmpty).accessibilityLabel("Send")
                 }
@@ -87,7 +87,6 @@ struct WallView: View {
             }
             .background(Theme.cream.ignoresSafeArea())
             .foregroundStyle(Theme.ink)
-        }
     }
 }
 
