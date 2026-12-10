@@ -84,6 +84,19 @@ struct Post: Decodable, Identifiable {
     var likes: Int
     var liked: Bool
     let mine: Bool
+    /// Valgfri, så appen tåler en backend uten kommentarer.
+    var comments: [PostComment]?
+}
+
+struct PostComment: Decodable, Identifiable {
+    let id: Int
+    let postId: Int
+    let text: String
+    let createdAt: String
+    let author: String
+    let mine: Bool
+    /// Verten kan slette alle kommentarer, gjester bare sine egne.
+    let canDelete: Bool
 }
 
 struct Memory: Decodable, Identifiable {
@@ -297,6 +310,23 @@ final class Store: ObservableObject {
         if let r: R = try? await api.request("POST", "/posts/\(p.id)/like") {
             posts[i].liked = r.liked
             posts[i].likes = r.likes
+        }
+    }
+
+    func comment(on p: Post, text: String) async -> Bool {
+        struct R: Decodable { let comment: PostComment }
+        var made: PostComment?
+        let ok = await run { made = (try await api.request("POST", "/posts/\(p.id)/comments", body: ["text": text]) as R).comment }
+        if let made, let i = posts.firstIndex(where: { $0.id == p.id }) {
+            posts[i].comments = (posts[i].comments ?? []) + [made]
+        }
+        return ok
+    }
+
+    func deleteComment(_ c: PostComment) async {
+        let ok = await run { _ = try await api.request("DELETE", "/comments/\(c.id)", as: OK.self) }
+        if ok, let i = posts.firstIndex(where: { $0.id == c.postId }) {
+            posts[i].comments?.removeAll { $0.id == c.id }
         }
     }
 
