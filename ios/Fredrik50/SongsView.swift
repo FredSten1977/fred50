@@ -16,7 +16,7 @@ struct SongsView: View {
 
             HStack {
                 Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted)
-                TextField("Søk etter låt eller artist", text: $query)
+                TextField("Søk etter låt eller artist", text: $query, prompt: fieldPrompt("Søk etter låt eller artist"))
                     .autocorrectionDisabled()
                     .submitLabel(.search)
                 if searching { ProgressView() }

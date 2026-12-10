@@ -271,7 +271,7 @@ struct SpeechSignupView: View {
             Picker("Når", selection: $part) {
                 ForEach(SpeechPart.allCases) { Text($0.title).tag($0) }
             }.pickerStyle(.segmented)
-            TextField("Lapp til toastmaster (mikrofon, bilder på skjerm, musikk …)", text: $note, axis: .vertical)
+            TextField("Lapp til toastmaster", text: $note, prompt: fieldPrompt("Lapp til toastmaster (mikrofon, bilder på skjerm, musikk …)"), axis: .vertical)
                 .lineLimit(2...5).field(padding: 10)
             Button(sending ? "Sender …" : "Meld meg på") {
                 sending = true
@@ -289,7 +289,7 @@ struct SpeechSignupView: View {
     }
 
     private func field(_ prompt: String, _ text: Binding<String>) -> some View {
-        TextField(prompt, text: text).field(padding: 10)
+        TextField(prompt, text: text, prompt: fieldPrompt(prompt)).field(padding: 10)
     }
 }
 

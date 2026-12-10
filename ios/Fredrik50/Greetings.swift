@@ -93,7 +93,7 @@ struct GreetingWriteView: View {
             ZStack(alignment: .topLeading) {
                 if draft.isEmpty {
                     Text("Kjære Fredrik …")
-                        .font(Theme.title(18)).foregroundStyle(Theme.muted.opacity(0.7))
+                        .font(Theme.title(18)).foregroundStyle(Theme.muted)
                         .padding(.horizontal, 5).padding(.vertical, 8)
                         .allowsHitTesting(false)
                 }

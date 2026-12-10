@@ -112,7 +112,7 @@ struct HomeView: View {
             Text("SYND DU IKKE KAN KOMME").font(Theme.title(20)).tracking(1)
             Text("For å melde deg av må du sende Fredrik en melding. Den går bare til ham.")
                 .font(.system(size: 14)).foregroundStyle(Theme.muted)
-            TextField("Melding til Fredrik (påkrevd)", text: $declineText, axis: .vertical)
+            TextField("Melding til Fredrik", text: $declineText, prompt: fieldPrompt("Melding til Fredrik (påkrevd)"), axis: .vertical)
                 .lineLimit(3...6).padding(10)
                 .background(Color.white, in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
@@ -567,7 +567,7 @@ struct GuestMessagesView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Bare Fredrik ser meldingene dine. Svarer han, får du et varsel.")
                     .font(.system(size: 14)).foregroundStyle(Theme.muted)
-                TextField("Skriv til Fredrik …", text: $text, axis: .vertical)
+                TextField("Skriv til Fredrik", text: $text, prompt: fieldPrompt("Skriv til Fredrik …"), axis: .vertical)
                     .lineLimit(3...6).field()
                 Button("Send") {
                     Task {

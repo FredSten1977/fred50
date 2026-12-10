@@ -10,6 +10,9 @@ struct Fredrik50App: App {
             RootView()
                 .environmentObject(store)
                 .tint(Theme.red)
+                // Designet er lyst (krem, papir, oliven). I mørk modus blir systemets
+                // hjelpetekster og felter nesten usynlige, så appen holdes alltid lys.
+                .preferredColorScheme(.light)
                 .onAppear { appDelegate.store = store }
                 .alert("Obs", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
                     Button("OK", role: .cancel) {}
