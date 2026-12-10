@@ -411,6 +411,60 @@ describe("wall og minner", () => {
     expect(posts[0]).toMatchObject({ author: "Kari Nordmann", likes: 1, liked: true, media_url: `/media/${up.json.key}` });
   });
 
+  it("gjester kommenterer hverandres innlegg", async () => {
+    const kari = await app.login(KARI);
+    const ola = await app.login(OLA);
+    const host = await app.login(HOST);
+    const p = (await app.call("POST", "/posts", { token: kari, body: { text: "Gleder meg!" } })).json.post;
+    expect(p.comments).toEqual([]);
+    expect((await app.call("POST", `/posts/${p.id}/comments`, { token: ola, body: { text: "  " } })).status).toBe(400);
+    expect((await app.call("POST", "/posts/999/comments", { token: ola, body: { text: "Hei" } })).status).toBe(404);
+    const c = await app.call("POST", `/posts/${p.id}/comments`, { token: ola, body: { text: "Samme her!" } });
+    expect(c.json.comment).toMatchObject({ text: "Samme her!", author: "Ola Hansen", mine: true, can_delete: true });
+    await app.call("POST", `/posts/${p.id}/comments`, { token: kari, body: { text: "Ses!" } });
+
+    const asKari = (await app.call("GET", "/posts", { token: kari })).json.posts[0];
+    expect(asKari.comments.map((x: { text: string }) => x.text)).toEqual(["Samme her!", "Ses!"]);
+    expect(asKari.comments[0]).toMatchObject({ mine: false, can_delete: false });
+    const asHost = (await app.call("GET", "/posts", { token: host })).json.posts[0];
+    expect(asHost.comments[0]).toMatchObject({ mine: false, can_delete: true });
+
+    // Gjester sletter bare sine egne, verten alle.
+    const olaId = c.json.comment.id;
+    expect((await app.call("DELETE", `/comments/${olaId}`, { token: kari })).status).toBe(403);
+    expect((await app.call("DELETE", `/comments/${olaId}`, { token: ola })).status).toBe(200);
+    const kariId = asKari.comments[1].id;
+    expect((await app.call("DELETE", `/comments/${kariId}`, { token: host })).status).toBe(200);
+    expect((await app.call("GET", "/posts", { token: kari })).json.posts[0].comments).toEqual([]);
+  });
+
+  it("kommentarene forsvinner når innlegget slettes", async () => {
+    const kari = await app.login(KARI);
+    const ola = await app.login(OLA);
+    const p = (await app.call("POST", "/posts", { token: kari, body: { text: "Hei" } })).json.post;
+    await app.call("POST", `/posts/${p.id}/comments`, { token: ola, body: { text: "Hei selv" } });
+    expect((await app.call("DELETE", `/posts/${p.id}`, { token: kari })).status).toBe(200);
+    expect(app.sql.prepare("SELECT COUNT(*) AS n FROM post_comments").get()).toEqual({ n: 0 });
+  });
+
+  it("eieren av innlegget får push om nye kommentarer, men ikke om sine egne", async () => {
+    const { generateKeyPairSync } = await import("node:crypto");
+    const pem = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+    app = createApp({ APNS_KEY: pem, APNS_KEY_ID: "K", APNS_TEAM_ID: "T", APNS_TOPIC: "no.test" });
+    seedGuests(app);
+    const sent: { url: string; body: string }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => (sent.push({ url, body: String(init.body) }), new Response(""))));
+    const kari = await app.login(KARI);
+    const ola = await app.login(OLA);
+    await app.call("POST", "/devices", { token: kari, body: { token: "cd".repeat(32), environment: "production" } });
+    const p = (await app.call("POST", "/posts", { token: kari, body: { text: "Hei" } })).json.post;
+    await app.call("POST", `/posts/${p.id}/comments`, { token: kari, body: { text: "Egen kommentar" } });
+    expect(sent).toHaveLength(0);
+    await app.call("POST", `/posts/${p.id}/comments`, { token: ola, body: { text: "Fin post!" } });
+    expect(sent).toHaveLength(1);
+    expect(JSON.parse(sent[0].body)).toMatchObject({ aps: { alert: { title: "Ola kommenterte innlegget ditt", body: "Fin post!" } }, tab: "wall", post_id: p.id });
+  });
+
   it("video godtas, andre filtyper ikke", async () => {
     const kari = await app.login(KARI);
     expect((await app.call("POST", "/media", { token: kari, raw: new Uint8Array([1]), contentType: "video/quicktime" })).json.kind).toBe("video");
