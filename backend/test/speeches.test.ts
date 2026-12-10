@@ -24,13 +24,15 @@ const get = async (token: string) => (await app.call("GET", "/speeches", { token
 const pushTo = (title: string) => push.mock.calls.filter((c: any[]) => c[2].title === title).map((c: any[]) => c[1]);
 
 describe("påmelding", () => {
-  it("gjesten melder seg på, toastmaster får varsel og ser alt", async () => {
+  it("gjesten melder seg på, toastmaster og verten får varsel, toastmaster ser alt", async () => {
     const r = await signUp(kari, { co_speakers: "og Ola" });
     expect(r.status).toBe(200);
     expect(r.json.mine[0]).toMatchObject({ status: "pending", minutes: 3, co_speakers: "og Ola" });
     expect(r.json.program).toEqual([]);
     const christian = app.sql.prepare("SELECT id FROM guests WHERE code = ?").get(TOASTMASTER) as { id: number };
-    expect(pushTo("Ny tale")).toEqual([[christian.id]]);
+    const fredrik = app.sql.prepare("SELECT id FROM guests WHERE code = ?").get(HOST) as { id: number };
+    expect(pushTo("Ny tale")).toEqual([[christian.id, fredrik.id]]);
+    expect((push.mock.calls as any[])[0][2].body).not.toContain("mikrofon");
     const t = await get(tm);
     expect(t.role).toBe("toastmaster");
     expect(t.can_manage).toBe(true);
@@ -59,7 +61,10 @@ describe("overraskelse", () => {
     await app.call("POST", `/speeches/${id}/decision`, { token: tm, body: { approve: true } });
     const h = await get(host);
     expect(h.can_manage).toBe(false);
-    expect(h.pending).toEqual([]);
+    expect(h.pending).toHaveLength(1);
+    expect(h.pending[0].speaker_name).toBe("Ola Hansen");
+    expect(h.pending[0].note).toBeUndefined();
+    expect(h.pending[0].relation).toBeUndefined();
     expect(h.pending_count).toBe(1);
     expect(h.program).toHaveLength(1);
     expect(h.program[0].speaker_name).toBe("Kari Nordmann");

@@ -4,9 +4,10 @@
 // Hvem som skal tale, er en overraskelse. Gjestene ser bare sin egen påmelding
 // og hvem som taler akkurat nå. Verten (Fredrik) ser navn og antall, men ikke
 // hva gjestene har skrevet til toastmaster. Toastmaster ser alt. Finnes ingen
-// toastmaster, styrer verten talene selv.
+// toastmaster, styrer verten talene selv. Verten får også varsel når noen
+// melder seg på, og ser hvem som venter på toastmaster.
 
-import { sendPush } from "./push";
+import { hostIds, sendPush } from "./push";
 import { type Ctx, type Env, type GuestRow, type Route, HttpError, body, now, requireHost, requireMe, text } from "./util";
 
 export const PARTS = ["starter", "main", "dessert", "late"] as const;
@@ -115,8 +116,10 @@ async function state(ctx: Ctx, me: GuestRow) {
     pending = r.results.map(full);
     pendingCount = pending.length;
   } else if (me.is_host) {
-    const r = await ctx.env.DB.prepare("SELECT COUNT(*) AS n FROM speeches WHERE status = 'pending'").first<{ n: number }>();
-    pendingCount = r?.n ?? 0;
+    // Verten ser hvem som venter på toastmaster, men ikke hva de har skrevet.
+    const r = await ctx.env.DB.prepare(`${SELECT} WHERE s.status = 'pending' ORDER BY s.created_at`).all<SpeechRow>();
+    pending = r.results.map(namesOnly) as ReturnType<typeof full>[];
+    pendingCount = pending.length;
   }
 
   const toastmasters = await ctx.env.DB.prepare("SELECT name FROM guests WHERE is_toastmaster = 1 ORDER BY name").all<{ name: string }>();
@@ -183,7 +186,8 @@ export const speechRoutes: Route[] = [
         .run();
       ctx.waitUntil(
         (async () => {
-          const ids = (await managerIds(ctx.env)).filter((id) => id !== me.id);
+          // Toastmaster og verten får beskjed (verten får ikke lappen til toastmaster).
+          const ids = [...new Set([...(await managerIds(ctx.env)), ...(await hostIds(ctx.env))])].filter((id) => id !== me.id);
           await sendPush(
             ctx.env,
             ids,
