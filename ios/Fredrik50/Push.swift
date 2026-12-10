@@ -29,6 +29,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 store.openMessages = true
             case "inbox", "approve":
                 if store.isHost { store.selectedTab = .last }
+            case "speeches":
+                // Verten finner talene under Vert.
+                if store.isHost { store.selectedTab = .last }
             default: break
             }
         }
@@ -38,6 +41,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         if notification.request.content.userInfo["tab"] as? String == "messages" {
             await store?.loadMessages()
+        }
+        if notification.request.content.userInfo["tab"] as? String == "speeches" {
+            await store?.loadSpeeches()
         }
         return [.banner, .sound, .list]
     }

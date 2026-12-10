@@ -424,7 +424,8 @@ struct ToastmasterView: View {
 
 // MARK: - Verten
 
-/// Fredrik ser navn og antall, men ikke hva gjestene har skrevet. Han velger toastmaster.
+/// Fredrik ser navn og antall, også de som venter på toastmaster, men ikke hva gjestene
+/// har skrevet. Han får varsel når noen melder seg på, og velger toastmaster.
 /// Er ingen toastmaster, styrer han talene selv.
 struct HostSpeechesView: View {
     @EnvironmentObject var store: Store
@@ -447,6 +448,17 @@ struct HostSpeechesView: View {
                                 Spacer()
                                 Text("\(p.minutes) min · \(SpeechPart.title(p.part))").font(.system(size: 13)).foregroundStyle(Theme.muted)
                             }.card()
+                        }
+                        if !s.pending.isEmpty {
+                            Heading(text: "Venter på toastmaster (\(s.pending.count))", size: 18)
+                            ForEach(s.pending) { p in
+                                HStack {
+                                    Image(systemName: "clock").foregroundStyle(Theme.red)
+                                    Text(p.who).font(.system(size: 15, weight: .semibold))
+                                    Spacer()
+                                    Text("\(p.minutes) min · \(SpeechPart.title(p.part))").font(.system(size: 13)).foregroundStyle(Theme.muted)
+                                }.card()
+                            }
                         }
                     }
                 }
