@@ -19,7 +19,7 @@ beforeEach(async () => {
 });
 
 const signUp = (token: string, extra: Record<string, unknown> = {}) =>
-  app.call("POST", "/speeches", { token, body: { relation: "Barndomsvenn", minutes: 3, part: "main", note: "Trenger mikrofon", ...extra } });
+  app.call("POST", "/speeches", { token, body: { relation: "Barndomsvenn", av_needs: false, part: "main", note: "Trenger mikrofon", ...extra } });
 const get = async (token: string) => (await app.call("GET", "/speeches", { token })).json;
 const pushTo = (title: string) => push.mock.calls.filter((c: any[]) => c[2].title === title).map((c: any[]) => c[1]);
 
@@ -51,6 +51,34 @@ describe("påmelding", () => {
     const id = (await signUp(kari)).json.mine[0].id;
     expect((await app.call("DELETE", `/speeches/${id}`, { token: ola })).status).toBe(403);
     expect((await app.call("DELETE", `/speeches/${id}`, { token: kari })).json.mine).toEqual([]);
+  });
+});
+
+describe("lyd/video", () => {
+  it("gjesten må svare på lyd/video, ikke lengde", async () => {
+    expect((await signUp(kari, { av_needs: undefined })).status).toBe(400);
+    expect((await signUp(kari, { av_needs: "ja" })).status).toBe(400);
+    expect((await signUp(kari, { av_needs: true })).status).toBe(400); // må si hva
+    const r = await signUp(kari, { av_needs: true, av_details: "Viser en video fra 1990" });
+    expect(r.status).toBe(200);
+    expect(r.json.mine[0]).toMatchObject({ av_needs: true, av_details: "Viser en video fra 1990" });
+    expect((push.mock.calls as any[])[0][2].body).toContain("trenger lyd/video: Viser en video fra 1990");
+  });
+
+  it("toastmaster og verten ser lyd/video", async () => {
+    await signUp(kari, { av_needs: true, av_details: "Musikk" });
+    await signUp(ola);
+    for (const token of [tm, host]) {
+      const p = (await get(token)).pending;
+      expect(p.find((s: any) => s.speaker_name === "Kari Nordmann")).toMatchObject({ av_needs: true, av_details: "Musikk" });
+      expect(p.find((s: any) => s.speaker_name === "Ola Hansen")).toMatchObject({ av_needs: false, av_details: "" });
+    }
+  });
+
+  it("eldre app-bygg som sender minutter, fungerer fortsatt", async () => {
+    const r = await signUp(kari, { av_needs: undefined, minutes: 5 });
+    expect(r.status).toBe(200);
+    expect(r.json.mine[0]).toMatchObject({ minutes: 5, av_needs: null });
   });
 });
 
