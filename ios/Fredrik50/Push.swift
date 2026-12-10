@@ -32,6 +32,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 Task { await store.loadPosts() }
             case "inbox", "approve":
                 if store.isHost { store.selectedTab = .last }
+            case "speeches":
+                // Verten finner talene under Vert.
+                if store.isHost { store.selectedTab = .last }
             default: break
             }
         }
@@ -43,6 +46,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         case "messages": await store?.loadMessages()
         case "wall": await store?.loadPosts()
         default: break
+        }
+        if notification.request.content.userInfo["tab"] as? String == "speeches" {
+            await store?.loadSpeeches()
         }
         return [.banner, .sound, .list]
     }
