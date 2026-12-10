@@ -8,10 +8,11 @@ struct Guest: Codable, Equatable, Identifiable {
     let isHost: Bool
     var rsvp: String
     var code: String?
+    var isToastmaster: Bool?
     var firstName: String { name.components(separatedBy: " ").first ?? name }
 }
 
-enum RSVP: String { case coming, maybe, declined }
+enum RSVP: String { case coming, declined }
 
 enum SongList: String, CaseIterable, Identifiable {
     case early, late, dj
@@ -83,11 +84,24 @@ struct Post: Decodable, Identifiable {
     var likes: Int
     var liked: Bool
     let mine: Bool
+    /// Valgfri, så appen tåler en backend uten kommentarer.
+    var comments: [PostComment]?
+}
+
+struct PostComment: Decodable, Identifiable {
+    let id: Int
+    let postId: Int
+    let text: String
+    let createdAt: String
+    let author: String
+    let mine: Bool
+    /// Verten kan slette alle kommentarer, gjester bare sine egne.
+    let canDelete: Bool
 }
 
 struct Memory: Decodable, Identifiable {
     let id: Int
-    let year: Int
+    let year: Int?          // nil = uten årstall, vises bare under «Alle»
     let text: String
     let mediaUrl: String?
     let mediaType: String?
@@ -102,7 +116,12 @@ struct HostMessage: Decodable, Identifiable {
     let isRead: Int
     let createdAt: String
     let guestName: String?
+    /// Svaret fra verten (nil til han har svart).
+    let reply: String?
+    let repliedAt: String?
+    let replyRead: Int?
     var kindLabel: String { kind == "decline" ? "Avmelding" : "Melding" }
+    var hasUnseenReply: Bool { reply != nil && replyRead == 0 }
 }
 
 struct Broadcast: Decodable, Identifiable {
@@ -118,6 +137,8 @@ enum AppTab: Hashable { case home, songs, memories, wall, last }
 @MainActor
 final class Store: ObservableObject {
     @Published var selectedTab: AppTab = .home
+    /// Settes når gjesten trykker på et push-varsel med svar fra Fredrik.
+    @Published var openMessages = false
     @Published var guest: Guest?
     @Published var envelopeOpened = false
     @Published var songs = SongsResponse.empty
@@ -126,6 +147,11 @@ final class Store: ObservableObject {
     @Published var messages: [HostMessage] = []
     @Published var broadcasts: [Broadcast] = []
     @Published var guests: [Guest] = []
+    @Published var speeches: SpeechState?
+    /// Hilsenboken (bare verten får den fra serveren).
+    @Published var greetings: [Greeting] = []
+    /// Serverens klokke minus telefonens, så nedtellingen stemmer selv om klokkene er litt ulike.
+    @Published var clockOffset: TimeInterval = 0
     @Published var error: String?
 
     private let api = API.shared
@@ -142,7 +168,9 @@ final class Store: ObservableObject {
     }
 
     var isHost: Bool { guest?.isHost ?? false }
-    var rsvp: RSVP { RSVP(rawValue: guest?.rsvp ?? "") ?? .coming }
+    var isToastmaster: Bool { guest?.isToastmaster ?? false }
+    /// nil når gjesten ikke har svart ennå (også gamle «kanskje»-svar), så ingen knapp er valgt.
+    var rsvp: RSVP? { RSVP(rawValue: guest?.rsvp ?? "") }
 
     private func save(_ g: Guest) {
         guest = g
@@ -192,6 +220,7 @@ final class Store: ObservableObject {
         guest = nil
         envelopeOpened = false
         selectedTab = .home
+        greetings = []
     }
 
     // MARK: Svar og meldinger
@@ -216,6 +245,23 @@ final class Store: ObservableObject {
 
     func markRead(_ m: HostMessage) async {
         _ = try? await api.request("POST", "/messages/\(m.id)/read", as: OK.self)
+    }
+
+    /// Verten svarer på en melding. Gjesten får svaret som push.
+    func reply(to m: HostMessage, _ text: String) async -> Bool {
+        let ok = await run { _ = try await api.request("POST", "/messages/\(m.id)/reply", body: ["text": text], as: OK.self) }
+        await loadMessages()
+        return ok
+    }
+
+    /// Antall svar fra Fredrik som gjesten ikke har sett.
+    var unseenReplies: Int { isHost ? 0 : messages.filter(\.hasUnseenReply).count }
+
+    /// Gjesten har åpnet meldingene sine og sett svarene.
+    func markRepliesSeen() async {
+        guard unseenReplies > 0 else { return }
+        _ = try? await api.request("POST", "/messages/replies/seen", as: OK.self)
+        await loadMessages()
     }
 
     // MARK: Låter
@@ -267,9 +313,31 @@ final class Store: ObservableObject {
         }
     }
 
+    func comment(on p: Post, text: String) async -> Bool {
+        struct R: Decodable { let comment: PostComment }
+        var made: PostComment?
+        let ok = await run { made = (try await api.request("POST", "/posts/\(p.id)/comments", body: ["text": text]) as R).comment }
+        if let made, let i = posts.firstIndex(where: { $0.id == p.id }) {
+            posts[i].comments = (posts[i].comments ?? []) + [made]
+        }
+        return ok
+    }
+
+    func deleteComment(_ c: PostComment) async {
+        let ok = await run { _ = try await api.request("DELETE", "/comments/\(c.id)", as: OK.self) }
+        if ok, let i = posts.firstIndex(where: { $0.id == c.postId }) {
+            posts[i].comments?.removeAll { $0.id == c.id }
+        }
+    }
+
     func deletePost(_ p: Post) async {
         await run { _ = try await api.request("DELETE", "/posts/\(p.id)", as: OK.self) }
         await loadPosts()
+    }
+
+    func deleteMemory(_ m: Memory) async {
+        await run { _ = try await api.request("DELETE", "/memories/\(m.id)", as: OK.self) }
+        await loadMemories()
     }
 
     func loadMemories() async {
@@ -277,9 +345,9 @@ final class Store: ObservableObject {
         await run { memories = (try await api.request("GET", "/memories") as R).memories }
     }
 
-    func addMemory(year: Int, text: String, media: PickedMedia?) async -> Bool {
+    func addMemory(year: Int?, text: String, media: PickedMedia?) async -> Bool {
         let ok = await run {
-            var body: [String: Any] = ["year": year, "text": text]
+            var body: [String: Any] = ["year": year ?? NSNull(), "text": text]
             if let media { body["media_key"] = try await api.upload(media).key }
             _ = try await api.request("POST", "/memories", body: body, as: OK.self)
         }
@@ -313,6 +381,57 @@ final class Store: ObservableObject {
         }
         await loadGuests()
         return created
+    }
+
+    // MARK: Hold en tale
+
+    func loadSpeeches() async {
+        do { apply(try await api.request("GET", "/speeches")) } catch {}
+    }
+
+    private func apply(_ s: SpeechState) {
+        speeches = s
+        if let server = ISO8601DateFormatter().date(from: s.now) { clockOffset = server.timeIntervalSinceNow }
+    }
+
+    /// Kaller et tale-endepunkt som svarer med hele tilstanden.
+    @discardableResult
+    private func speechCall(_ method: String, _ path: String, body: [String: Any]? = nil) async -> Bool {
+        await run { apply(try await api.request(method, path, body: body)) }
+    }
+
+    func signUpSpeech(coSpeakers: String, relation: String, minutes: Int, part: SpeechPart, note: String) async -> Bool {
+        await speechCall("POST", "/speeches", body: [
+            "co_speakers": coSpeakers, "relation": relation, "minutes": minutes, "part": part.rawValue, "note": note,
+        ])
+    }
+
+    func withdrawSpeech(_ id: Int) async { _ = await speechCall("DELETE", "/speeches/\(id)") }
+
+    func decideSpeech(_ id: Int, approve: Bool, reply: String = "") async {
+        _ = await speechCall("POST", "/speeches/\(id)/decision", body: ["approve": approve, "reply": reply])
+    }
+
+    func setSpeechMinutes(_ id: Int, _ minutes: Int) async {
+        _ = await speechCall("POST", "/speeches/\(id)/edit", body: ["minutes": minutes])
+    }
+
+    func moveSpeech(_ id: Int, by offset: Int) async {
+        guard var ids = speeches?.program.map(\.id), let i = ids.firstIndex(of: id) else { return }
+        let j = i + offset
+        guard ids.indices.contains(j) else { return }
+        ids.swapAt(i, j)
+        _ = await speechCall("POST", "/speeches/order", body: ["ids": ids])
+    }
+
+    func nextSpeech() async { _ = await speechCall("POST", "/speeches/next") }
+    func stopSpeech() async { _ = await speechCall("POST", "/speeches/stop") }
+    func resetSpeeches() async { _ = await speechCall("POST", "/speeches/reset") }
+
+    func setToastmaster(_ g: Guest, on: Bool) async {
+        await run { _ = try await api.request("POST", "/guests/\(g.id)/toastmaster", body: ["on": on], as: OK.self) }
+        await loadGuests()
+        await loadSpeeches()
     }
 
     // MARK: Push

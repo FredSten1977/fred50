@@ -10,13 +10,13 @@ struct SongsView: View {
     @State private var searchTask: Task<Void, Never>?
 
     var body: some View {
-        Screen(title: "Festlista") {
+        Screen(title: "Festlista", eyebrow: "Ønsk deg en sang") {
             Text("Søk opp én låt i Spotify og send den til Fredrik. Han godkjenner og velger hvilken liste den passer i.")
                 .font(.system(size: 15)).foregroundStyle(Theme.muted)
 
             HStack {
                 Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted)
-                TextField("Søk etter låt eller artist", text: $query)
+                TextField("Søk etter låt eller artist", text: $query, prompt: fieldPrompt("Søk etter låt eller artist"))
                     .autocorrectionDisabled()
                     .submitLabel(.search)
                 if searching { ProgressView() }
@@ -24,7 +24,8 @@ struct SongsView: View {
                     Button { query = ""; results = [] } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted) }
                 }
             }
-            .padding(12).background(Color.white).overlay(Rectangle().stroke(Theme.line))
+            .field()
+            .shadow(color: Theme.ink.opacity(0.12), radius: 6, y: 4)
             .onChange(of: query) { search() }
 
             if let sentTitle {
@@ -41,9 +42,7 @@ struct SongsView: View {
                             }
                         }
                     }
-                    .font(.system(size: 14, weight: .semibold))
-                    .padding(.horizontal, 12).frame(minHeight: 36)
-                    .background(Theme.ink).foregroundStyle(Theme.cream)
+                    .buttonStyle(ChipButton(on: true, minHeight: 36))
                 }
             }
 
@@ -56,20 +55,14 @@ struct SongsView: View {
                         Text("Venter på Fredriks godkjenning").font(.system(size: 13)).foregroundStyle(Theme.muted)
                     }
                 }
-                .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(Rectangle().stroke(Theme.sand, style: StrokeStyle(lineWidth: 1, dash: [4])))
+                .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.paper.opacity(0.6), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(Theme.sand, style: StrokeStyle(lineWidth: 1.5, dash: [5])))
             }
 
-            HStack(spacing: 0) {
-                ForEach(SongList.allCases) { l in
-                    Button(l.title) { list = l }
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(list == l ? Theme.ink : .clear)
-                        .foregroundStyle(list == l ? Theme.cream : Theme.ink)
-                }
-            }
-            .overlay(Rectangle().stroke(Theme.ink))
+            SlidingPicker(options: SongList.allCases.map { ($0.title, $0) }, selection: $list)
+                .padding(.top, 4)
             HStack {
                 Text(list.subtitle).font(.system(size: 13)).foregroundStyle(Theme.muted)
                 Spacer()
@@ -117,7 +110,9 @@ struct TrackRow<Trailing: View>: View {
             AsyncImage(url: imageURL.flatMap(URL.init(string:))) { img in
                 img.resizable().scaledToFill()
             } placeholder: { Theme.line }
-            .frame(width: 48, height: 48).clipped()
+            .frame(width: 48, height: 48)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .shadow(color: .black.opacity(0.25), radius: 3, y: 2)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
                 Text(subtitle).font(.system(size: 13)).foregroundStyle(Theme.muted).lineLimit(1)
@@ -125,15 +120,20 @@ struct TrackRow<Trailing: View>: View {
             Spacer(minLength: 4)
             trailing
         }
-        .padding(8).background(Theme.card).overlay(Rectangle().stroke(Theme.line))
+        .bevelCard(padding: 10, radius: 16)
     }
 }
 
 struct SongRow: View {
     let song: Song
+    @State private var listening = false
     var body: some View {
         TrackRow(imageURL: song.imageUrl, title: song.title, subtitle: "\(song.artist) · ønsket av \(song.by)") {
-            Link(destination: song.spotifyURL) { Image(systemName: "play.circle").font(.title2) }
+            Button { listening = true } label: { Image(systemName: "play.circle").font(.title2) }
+                .accessibilityLabel("Lytt på \(song.title)")
+        }
+        .sheet(isPresented: $listening) {
+            SpotifyPreviewSheet(spotifyId: song.spotifyId, title: song.title, artist: song.artist)
         }
     }
 }
