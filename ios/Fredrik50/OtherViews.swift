@@ -118,6 +118,7 @@ struct WallView: View {
     @State private var sending = false
     @State private var attaching = false
     @State private var confirmDelete: Post?
+    @State private var confirmDeleteComment: PostComment?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -140,6 +141,9 @@ struct WallView: View {
                                 Button { Task { await store.toggleLike(p) } } label: {
                                     Label("\(p.likes)", systemImage: p.liked ? "heart.fill" : "heart").font(.system(size: 13, weight: .semibold))
                                 }
+                                .padding(.trailing, 10)
+                                Label("\(p.comments?.count ?? 0)", systemImage: "bubble.left").font(.system(size: 13, weight: .semibold))
+                                    .accessibilityLabel("\(p.comments?.count ?? 0) kommentarer")
                                 Spacer()
                                 if p.mine || store.isHost {
                                     Menu {
@@ -149,6 +153,7 @@ struct WallView: View {
                                 }
                             }
                             .foregroundStyle(p.pinned ? Theme.cream : Theme.red)
+                            PostComments(post: p) { confirmDeleteComment = $0 }
                         }
                         .wallCard(pinned: p.pinned)
                     }
@@ -205,7 +210,86 @@ struct WallView: View {
         } message: { p in
             Text(deleteMessage(media: p.mediaType, mine: p.mine, author: p.author))
         }
+        .confirmationDialog("Slette kommentaren?", isPresented: Binding(get: { confirmDeleteComment != nil }, set: { if !$0 { confirmDeleteComment = nil } }),
+                            titleVisibility: .visible, presenting: confirmDeleteComment) { c in
+            Button("Slett", role: .destructive) { Task { await store.deleteComment(c) } }
+            Button("Avbryt", role: .cancel) {}
+        } message: { c in
+            Text(c.mine ? "Kommentaren din slettes for alle." : "Kommentaren fra \(c.author) slettes for alle.")
+        }
         .task { await store.loadPosts() }
+    }
+}
+
+/// Kommentarene under et innlegg på Wall, og feltet for å skrive en ny.
+/// Lange tråder viser de tre siste til gjesten trykker «Vis alle».
+private struct PostComments: View {
+    @EnvironmentObject var store: Store
+    let post: Post
+    let onDelete: (PostComment) -> Void
+    @State private var showAll = false
+    @State private var text = ""
+    @State private var sending = false
+    @FocusState private var focused: Bool
+
+    private static let collapsedCount = 3
+
+    var body: some View {
+        let all = post.comments ?? []
+        let shown = showAll ? all : Array(all.suffix(Self.collapsedCount))
+        VStack(alignment: .leading, spacing: 8) {
+            if !all.isEmpty { Divider().overlay(post.pinned ? Theme.cream.opacity(0.3) : Theme.line) }
+            if all.count > shown.count {
+                Button("Vis alle \(all.count) kommentarene") { showAll = true }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(post.pinned ? Theme.cream : Theme.red)
+            }
+            ForEach(shown) { c in
+                HStack(alignment: .top, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(c.author) · \(relativeTime(c.createdAt))").font(.system(size: 12, weight: .semibold)).opacity(0.7)
+                        Text(c.text).font(.system(size: 14))
+                    }
+                    Spacer(minLength: 0)
+                    if c.canDelete {
+                        Menu {
+                            Button("Slett kommentar", systemImage: "trash", role: .destructive) { onDelete(c) }
+                        } label: { Image(systemName: "ellipsis").font(.system(size: 12)).padding(4).opacity(0.6) }
+                        .accessibilityLabel("Mer om kommentaren")
+                    }
+                }
+            }
+            HStack(spacing: 8) {
+                TextField("Skriv en kommentar …", text: $text, axis: .vertical)
+                    .lineLimit(1...4)
+                    .font(.system(size: 14))
+                    .focused($focused)
+                    .foregroundStyle(Theme.ink)
+                    .field(padding: 8)
+                if focused || !trimmed.isEmpty {
+                    Button { send() } label: {
+                        Group { if sending { ProgressView() } else { Image(systemName: "arrow.up.circle.fill").font(.system(size: 28)) } }
+                    }
+                    .foregroundStyle(post.pinned ? Theme.cream : Theme.red)
+                    .disabled(sending || trimmed.isEmpty)
+                    .accessibilityLabel("Send kommentar")
+                }
+            }
+        }
+    }
+
+    private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func send() {
+        sending = true
+        Task {
+            if await store.comment(on: post, text: trimmed) {
+                text = ""
+                showAll = true
+                focused = false
+            }
+            sending = false
+        }
     }
 }
 

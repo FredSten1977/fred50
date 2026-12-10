@@ -27,6 +27,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             case "messages":
                 store.selectedTab = .home
                 store.openMessages = true
+            case "wall":
+                store.selectedTab = .wall
+                Task { await store.loadPosts() }
             case "inbox", "approve":
                 if store.isHost { store.selectedTab = .last }
             default: break
@@ -36,8 +39,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     /// Vis varselet også når appen er åpen.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        if notification.request.content.userInfo["tab"] as? String == "messages" {
-            await store?.loadMessages()
+        switch notification.request.content.userInfo["tab"] as? String {
+        case "messages": await store?.loadMessages()
+        case "wall": await store?.loadPosts()
+        default: break
         }
         return [.banner, .sound, .list]
     }
