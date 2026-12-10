@@ -25,7 +25,7 @@ struct MemoriesView: View {
                     }
                     .pickerStyle(.wheel).frame(height: 110)
                     MediaPickerField(media: $media)
-                    TextField(year.map { "Hva husker du fra \(String($0))?" } ?? "Hva husker du?", text: $newText, axis: .vertical).lineLimit(3...6)
+                    TextField("Minne", text: $newText, prompt: fieldPrompt(year.map { "Hva husker du fra \(String($0))?" } ?? "Hva husker du?"), axis: .vertical).lineLimit(3...6)
                         .field(padding: 10)
                     HStack {
                         Button(saving ? (media?.isVideo == true ? "Laster opp video …" : "Lagrer …") : "Legg til") {
@@ -166,7 +166,7 @@ struct WallView: View {
                             .softButtonFace(minHeight: 44, radius: 22)
                             .frame(width: 44)
                     }.accessibilityLabel("Legg til bilde eller video")
-                    TextField("Skriv til alle …", text: $text, axis: .vertical).lineLimit(1...4)
+                    TextField("Skriv til alle", text: $text, prompt: fieldPrompt("Skriv til alle …"), axis: .vertical).lineLimit(1...4)
                         .field()
                     Button {
                         sending = true

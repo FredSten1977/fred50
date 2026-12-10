@@ -107,6 +107,7 @@ extension View {
     }
 
     /// Tekstfelt: hvit flate med myke hjørner, som på Hjem.
+    /// Bruk `fieldPrompt(_:)` som hjelpetekst, ellers blir den nesten usynlig.
     func field(padding: CGFloat = 12) -> some View {
         self.padding(padding)
             .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -258,6 +259,12 @@ struct TabRoot<Content: View>: View {
                 }
         }
     }
+}
+
+/// Hjelpetekst (placeholder) i tekstfelt. Systemets standardgrå er for svak på
+/// den hvite flaten, særlig når telefonen står i mørk modus.
+func fieldPrompt(_ text: String) -> Text {
+    Text(text).foregroundStyle(Theme.muted)
 }
 
 func hideKeyboard() {
