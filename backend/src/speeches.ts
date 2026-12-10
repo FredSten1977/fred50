@@ -21,6 +21,8 @@ interface SpeechRow {
   co_speakers: string;
   relation: string;
   minutes: number;
+  av_needs: number | null;
+  av_details: string;
   part: string;
   note: string;
   status: string;
@@ -30,6 +32,14 @@ interface SpeechRow {
   ended_at: string | null;
   created_at: string;
   decided_at: string | null;
+}
+
+/** Lyd/video som JSON: null = ikke oppgitt. */
+const av = (s: SpeechRow) => ({ av_needs: s.av_needs === null ? null : s.av_needs === 1, av_details: s.av_details });
+
+function avLabel(needs: boolean, details: string) {
+  if (!needs) return "uten lyd/video";
+  return details ? `trenger lyd/video: ${details}` : "trenger lyd/video";
 }
 
 const SELECT = "SELECT s.*, g.name AS speaker_name FROM speeches s JOIN guests g ON g.id = s.guest_id";
@@ -79,6 +89,7 @@ const own = (s: SpeechRow) => ({
   co_speakers: s.co_speakers,
   relation: s.relation,
   minutes: s.minutes,
+  ...av(s),
   part: s.part,
   note: s.note,
   status: s.status,
@@ -89,12 +100,13 @@ const own = (s: SpeechRow) => ({
 });
 /** Alt, for toastmaster. */
 const full = (s: SpeechRow) => ({ ...own(s), guest_id: s.guest_id, speaker_name: s.speaker_name, position: s.position });
-/** Bare navn og tid, for verten. */
+/** Navn, tid og lyd/video, for verten. */
 const namesOnly = (s: SpeechRow) => ({
   id: s.id,
   speaker_name: s.speaker_name,
   co_speakers: s.co_speakers,
   minutes: s.minutes,
+  ...av(s),
   part: s.part,
   status: s.status,
   started_at: s.started_at,
@@ -167,9 +179,23 @@ export const speechRoutes: Route[] = [
     "/speeches",
     async (ctx) => {
       const me = requireMe(ctx);
-      const b = await body<{ co_speakers?: string; relation?: string; minutes?: number; part?: string; note?: string }>(ctx.req);
+      const b = await body<{
+        co_speakers?: string;
+        relation?: string;
+        minutes?: number;
+        av_needs?: boolean;
+        av_details?: string;
+        part?: string;
+        note?: string;
+      }>(ctx.req);
+      // Gjesten oppgir ikke lengde lenger; toastmaster kan sette den selv. Eldre
+      // app-bygg sender fortsatt minutter, og da godtas det at lyd/video mangler.
       const minutes = Number(b.minutes ?? 3);
       if (!MINUTES.includes(minutes as (typeof MINUTES)[number])) throw new HttpError(400, "Velg 2, 3 eller 5 minutter");
+      if (b.av_needs !== undefined && typeof b.av_needs !== "boolean") throw new HttpError(400, "Ugyldig svar om lyd/video");
+      if (b.av_needs === undefined && b.minutes === undefined) throw new HttpError(400, "Svar på om du trenger lyd eller video");
+      const avNeeds = b.av_needs === undefined ? null : b.av_needs;
+      const avDetails = avNeeds ? text(b.av_details, "Hva du trenger av lyd/video", 300) : "";
       const part = b.part ?? "main";
       if (!PARTS.includes(part as (typeof PARTS)[number])) throw new HttpError(400, "Ugyldig del av kvelden");
       const relation = text(b.relation, "Hvem du er for Fredrik", 120);
@@ -180,9 +206,9 @@ export const speechRoutes: Route[] = [
         .first();
       if (active) throw new HttpError(409, "Du er allerede påmeldt. Trekk den først hvis du vil endre den.");
       await ctx.env.DB.prepare(
-        "INSERT INTO speeches (guest_id, co_speakers, relation, minutes, part, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO speeches (guest_id, co_speakers, relation, minutes, av_needs, av_details, part, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
-        .bind(me.id, co, relation, minutes, part, note, now())
+        .bind(me.id, co, relation, minutes, avNeeds === null ? null : avNeeds ? 1 : 0, avDetails, part, note, now())
         .run();
       ctx.waitUntil(
         (async () => {
@@ -191,7 +217,7 @@ export const speechRoutes: Route[] = [
           await sendPush(
             ctx.env,
             ids,
-            { title: "Ny tale", body: `${speakerLabel({ speaker_name: me.name, co_speakers: co })} vil holde tale (${minutes} min, ${PART_NAMES[part]}).` },
+            { title: "Ny tale", body: `${speakerLabel({ speaker_name: me.name, co_speakers: co })} vil holde tale (${avNeeds === null ? `${minutes} min` : avLabel(avNeeds, avDetails)}, ${PART_NAMES[part]}).` },
             { data: { tab: "speeches" } },
           );
         })(),
