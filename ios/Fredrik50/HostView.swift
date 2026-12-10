@@ -89,7 +89,7 @@ struct BroadcastView: View {
                     Button("Send en ny beskjed") { sent = false }.buttonStyle(OutlineButton())
                 }.card()
             } else {
-                TextField("Beskjed til alle", text: $text, axis: .vertical).lineLimit(3...8)
+                TextField("Beskjed til alle", text: $text, prompt: fieldPrompt("Beskjed til alle"), axis: .vertical).lineLimit(3...8)
                     .field()
                 Toggle("Viktig, lyd selv om Fokus er på", isOn: $important).tint(Theme.red)
                 Button("Send til alle gjestene") {
@@ -194,7 +194,7 @@ struct InboxMessageCard: View {
             }
 
             if writing {
-                TextField("Svar til \(firstName(m)) …", text: $text, axis: .vertical)
+                TextField("Svar til \(firstName(m))", text: $text, prompt: fieldPrompt("Svar til \(firstName(m)) …"), axis: .vertical)
                     .lineLimit(2...6).field()
                 HStack {
                     Button(m.reply == nil ? "Send svar" : "Send nytt svar") {
@@ -234,7 +234,7 @@ struct GuestsView: View {
     var body: some View {
         Screen(title: "Gjester") {
             VStack(alignment: .leading, spacing: 8) {
-                TextField("Navn på gjest", text: $name).field()
+                TextField("Navn på gjest", text: $name, prompt: fieldPrompt("Navn på gjest")).field()
                 Toggle("Kan ta med følge (+1)", isOn: $plusOne).tint(Theme.red)
                 Button("Legg til og lag kode") {
                     Task {
