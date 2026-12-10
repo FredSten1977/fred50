@@ -305,6 +305,11 @@ final class Store: ObservableObject {
         await loadPosts()
     }
 
+    func deleteMemory(_ m: Memory) async {
+        await run { _ = try await api.request("DELETE", "/memories/\(m.id)", as: OK.self) }
+        await loadMemories()
+    }
+
     func loadMemories() async {
         struct R: Decodable { let memories: [Memory] }
         await run { memories = (try await api.request("GET", "/memories") as R).memories }

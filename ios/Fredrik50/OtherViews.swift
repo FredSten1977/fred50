@@ -8,6 +8,7 @@ struct MemoriesView: View {
     @State private var newText = ""
     @State private var media: PickedMedia?
     @State private var saving = false
+    @State private var confirmDelete: Memory?
     let allYears = Array((1976...2027).reversed())
 
     var body: some View {
@@ -79,9 +80,26 @@ struct MemoriesView: View {
                         OriginalDownloadButton(path: path, isVideo: m.mediaType == "video")
                     }
                     if !m.text.isEmpty { Text(m.text).font(.system(size: 16)) }
-                    Text(m.author).font(.system(size: 13)).foregroundStyle(Theme.muted)
+                    HStack {
+                        Text(m.author).font(.system(size: 13)).foregroundStyle(Theme.muted)
+                        Spacer()
+                        if m.mine || store.isHost {
+                            Menu {
+                                Button("Slett", systemImage: "trash", role: .destructive) { confirmDelete = m }
+                            } label: { Image(systemName: "ellipsis").padding(6) }
+                            .foregroundStyle(Theme.red)
+                            .accessibilityLabel("Mer")
+                        }
+                    }
                 }.card()
             }
+        }
+        .confirmationDialog("Slette minnet?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
+                            titleVisibility: .visible, presenting: confirmDelete) { m in
+            Button("Slett", role: .destructive) { Task { await store.deleteMemory(m) } }
+            Button("Avbryt", role: .cancel) {}
+        } message: { m in
+            Text(deleteMessage(media: m.mediaType, mine: m.mine, author: m.author))
         }
         .task { await store.loadMemories() }
         .refreshable { await store.loadMemories() }
@@ -99,6 +117,7 @@ struct WallView: View {
     @State private var media: PickedMedia?
     @State private var sending = false
     @State private var attaching = false
+    @State private var confirmDelete: Post?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -124,8 +143,9 @@ struct WallView: View {
                                 Spacer()
                                 if p.mine || store.isHost {
                                     Menu {
-                                        Button("Slett", role: .destructive) { Task { await store.deletePost(p) } }
+                                        Button("Slett", systemImage: "trash", role: .destructive) { confirmDelete = p }
                                     } label: { Image(systemName: "ellipsis").padding(6) }
+                                    .accessibilityLabel("Mer")
                                 }
                             }
                             .foregroundStyle(p.pinned ? Theme.cream : Theme.red)
@@ -178,6 +198,13 @@ struct WallView: View {
         }
         .background(Theme.cream.ignoresSafeArea())
         .foregroundStyle(Theme.ink)
+        .confirmationDialog("Slette innlegget?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
+                            titleVisibility: .visible, presenting: confirmDelete) { p in
+            Button("Slett", role: .destructive) { Task { await store.deletePost(p) } }
+            Button("Avbryt", role: .cancel) {}
+        } message: { p in
+            Text(deleteMessage(media: p.mediaType, mine: p.mine, author: p.author))
+        }
         .task { await store.loadPosts() }
     }
 }
@@ -223,6 +250,13 @@ struct InfoView: View {
             Text(b).font(.system(size: 13)).foregroundStyle(Theme.muted).multilineTextAlignment(.leading)
         }.frame(maxWidth: .infinity, minHeight: 90, alignment: .topLeading).card()
     }
+}
+
+/// Tekst i bekreftelsen før sletting. Bildet eller videoen slettes også fra lagringen.
+private func deleteMessage(media: String?, mine: Bool, author: String) -> String {
+    let what = media == "video" ? "Videoen og teksten" : media != nil ? "Bildet og teksten" : "Teksten"
+    let whose = mine ? "" : " fra \(author)"
+    return "\(what)\(whose) slettes for alle. Dette kan ikke angres."
 }
 
 private extension View {
