@@ -507,3 +507,41 @@ describe("verten", () => {
     expect((await app.call("GET", "/broadcasts", { token: kari })).json.broadcasts[0].body).toBe("Husk å ta med godt humør!");
   });
 });
+
+describe("gjestelisten", () => {
+  it("alle gjester ser listen med vertens beskrivelser, uten koder og uten de som har meldt seg av", async () => {
+    const host = await app.login(HOST);
+    const kari = await app.login(KARI);
+    const ola = await app.login(OLA);
+    const guests = (await app.call("GET", "/guests", { token: host })).json.guests as { id: number; name: string }[];
+    const kariId = guests.find((g) => g.name === "Kari Nordmann")!.id;
+
+    const saved = await app.call("POST", `/guests/${kariId}/bio`, { token: host, body: { bio: "  Kari og Fredrik gikk i klasse sammen. Hun lager verdens beste kake.  " } });
+    expect(saved.status).toBe(200);
+    expect(saved.json.guest.bio).toBe("Kari og Fredrik gikk i klasse sammen. Hun lager verdens beste kake.");
+
+    await app.call("POST", "/rsvp", { token: ola, body: { status: "declined", message: "Beklager!" } });
+
+    const list = await app.call("GET", "/guestlist", { token: kari });
+    expect(list.status).toBe(200);
+    const names = list.json.guests.map((g: { name: string }) => g.name);
+    expect(names).toContain("Kari Nordmann");
+    expect(names).not.toContain("Ola Hansen");
+    expect(list.json.guests[0].is_host).toBe(true);
+    const k = list.json.guests.find((g: { name: string }) => g.name === "Kari Nordmann");
+    expect(k).toMatchObject({ bio: "Kari og Fredrik gikk i klasse sammen. Hun lager verdens beste kake.", plus_one: true });
+    expect(list.json.guests.every((g: Record<string, unknown>) => !("code" in g))).toBe(true);
+  });
+
+  it("bare verten kan skrive beskrivelser, og de har en maksgrense", async () => {
+    const host = await app.login(HOST);
+    const kari = await app.login(KARI);
+    expect((await app.call("GET", "/guestlist")).status).toBe(401);
+    expect((await app.call("POST", "/guests/1/bio", { token: kari, body: { bio: "Hei" } })).status).toBe(403);
+    expect((await app.call("POST", "/guests/1/bio", { token: host, body: { bio: "x".repeat(501) } })).status).toBe(400);
+    expect((await app.call("POST", "/guests/9999/bio", { token: host, body: { bio: "Hei" } })).status).toBe(404);
+    // Tom tekst fjerner beskrivelsen.
+    const cleared = await app.call("POST", "/guests/1/bio", { token: host, body: { bio: "" } });
+    expect(cleared.json.guest.bio).toBe("");
+  });
+});
