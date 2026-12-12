@@ -65,7 +65,7 @@ struct MemoriesView: View {
                     ZStack(alignment: .topLeading) {
                         Group {
                             if m.mediaUrl != nil {
-                                RemoteMedia(path: m.mediaUrl, type: m.mediaType, height: 220)
+                                RemoteMedia(path: m.mediaUrl, type: m.mediaType, height: 220, zoomable: true)
                             } else {
                                 PhotoTile(seed: m.year ?? m.id).frame(height: 90)
                             }
@@ -133,7 +133,7 @@ struct WallView: View {
                             if p.pinned { Text("Festet av Fredrik").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.cream.opacity(0.8)) }
                             Text("\(p.author) · \(relativeTime(p.createdAt))").font(.system(size: 13, weight: .semibold)).opacity(0.8)
                             if p.mediaUrl != nil {
-                                RemoteMedia(path: p.mediaUrl, type: p.mediaType)
+                                RemoteMedia(path: p.mediaUrl, type: p.mediaType, zoomable: true)
                                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             }
                             if !p.text.isEmpty { Text(p.text).font(.system(size: 15)) }
