@@ -25,6 +25,7 @@ struct HostView: View {
                 hostRow("Hilsenboken", greetingSummary, "book.closed")
             }
             NavigationLink { GuestsView() } label: { hostRow("Gjester og koder", "Legg til gjester, hver får sin kode", "person.2") }
+            NavigationLink { GuestListView() } label: { hostRow("Gjestelisten", "Skriv 2–3 setninger om hver gjest", "person.3") }
             NavigationLink { InfoView() } label: { hostRow("Praktisk info", "Slik gjestene ser den", "mappin.and.ellipse") }
         }
         .task {
