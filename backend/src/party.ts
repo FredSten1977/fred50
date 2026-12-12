@@ -9,6 +9,8 @@ export const LISTS = ["early", "late", "dj"] as const;
 export const LIST_NAMES: Record<string, string> = { early: "Early liste", late: "Sen liste", dj: "DJ set" };
 const RSVP = ["coming", "declined"];
 export const MAX_PENDING_SONGS = 5;
+/** Plass til 2–3 setninger om hver gjest. */
+export const MAX_BIO = 500;
 
 async function newCode(ctx: { env: { DB: D1Database } }): Promise<string> {
   for (let i = 0; i < 50; i++) {
@@ -70,6 +72,31 @@ export const partyRoutes: Route[] = [
         ctx.waitUntil(sendPush(ctx.env, await hostIds(ctx.env), { title: `${me.name} kan ikke komme`, body: message }));
       }
       return { guest: publicGuest({ ...me, rsvp: b.status! }) };
+    },
+  ],
+
+  // ---------- gjestelisten (alle gjester) ----------
+  // Alle innloggede ser hvem som er invitert, med vertens beskrivelse av hver gjest.
+  // Gjester som har meldt seg av vises ikke, og kodene sendes aldri med.
+  [
+    "GET",
+    "/guestlist",
+    async (ctx) => {
+      requireMe(ctx);
+      const r = await ctx.env.DB.prepare("SELECT * FROM guests WHERE rsvp != 'declined' ORDER BY is_host DESC, name").all<GuestRow>();
+      return { guests: r.results.map((g) => publicGuest(g)) };
+    },
+  ],
+  [
+    "POST",
+    "/guests/:id/bio",
+    async (ctx) => {
+      requireHost(ctx);
+      const b = await body<{ bio?: string }>(ctx.req);
+      const bio = text(b.bio, "Beskrivelse", MAX_BIO, false);
+      const g = await ctx.env.DB.prepare("UPDATE guests SET bio = ? WHERE id = ? RETURNING *").bind(bio, Number(ctx.params.id)).first<GuestRow>();
+      if (!g) throw new HttpError(404, "Fant ikke gjesten");
+      return { guest: publicGuest(g, true) };
     },
   ],
 
