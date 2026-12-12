@@ -50,9 +50,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         if notification.request.content.userInfo["tab"] as? String == "speeches" {
             await store?.loadSpeeches()
         }
-        if notification.request.content.userInfo["tab"] as? String == "speeches" {
-            await store?.loadSpeeches()
-        }
         return [.banner, .sound, .list]
     }
 }
