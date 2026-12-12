@@ -2,6 +2,7 @@
 
 import { hostIds, sendPush } from "./push";
 import { reconcileIfDue, syncPlaylists } from "./playlists";
+import { SC_LIST, getScTrack, playlistUrl, reconcileSoundCloudIfDue, syncSoundCloud } from "./soundcloud";
 import { getTrack } from "./spotify";
 import { type GuestRow, type Route, HttpError, body, newToken, now, publicGuest, rateLimit, requireHost, requireMe, text } from "./util";
 
@@ -115,7 +116,7 @@ export const partyRoutes: Route[] = [
     async (ctx) => {
       const me = requireMe(ctx);
       // Låter Fredrik har slettet eller flyttet direkte i Spotify skal også bort/flyttes her.
-      await reconcileIfDue(ctx.env);
+      await Promise.all([reconcileIfDue(ctx.env), reconcileSoundCloudIfDue(ctx.env)]);
       const r = await ctx.env.DB.prepare(
         `SELECT s.*, g.name AS guest_name FROM songs s JOIN guests g ON g.id = s.guest_id
          WHERE s.status = 'approved' OR s.guest_id = ? OR ? = 1 ORDER BY s.created_at`,
@@ -127,6 +128,7 @@ export const partyRoutes: Route[] = [
         lists: Object.fromEntries(LISTS.map((l) => [l, songs.filter((s) => s.status === "approved" && s.list === l)])),
         mine: songs.filter((s) => s.mine),
         pending: me.is_host ? songs.filter((s) => s.status === "pending") : [],
+        soundcloud: { playlist_url: await playlistUrl(ctx.env) },
       };
     },
   ],
@@ -135,21 +137,30 @@ export const partyRoutes: Route[] = [
     "/songs",
     async (ctx) => {
       const me = requireMe(ctx);
-      const b = await body<{ spotify_id?: string }>(ctx.req);
+      const b = await body<{ spotify_id?: string; soundcloud_urn?: string }>(ctx.req);
       const pending = await ctx.env.DB.prepare("SELECT COUNT(*) AS n FROM songs WHERE guest_id = ? AND status = 'pending'")
         .bind(me.id)
         .first<{ n: number }>();
       if ((pending?.n ?? 0) >= MAX_PENDING_SONGS) throw new HttpError(400, `Du har ${MAX_PENDING_SONGS} forslag som venter på Fredrik`);
-      const t = await getTrack(ctx.env, String(b.spotify_id ?? ""));
-      const dup = await ctx.env.DB.prepare("SELECT status FROM songs WHERE spotify_id = ? AND status != 'rejected'").bind(t.spotify_id).first();
-      if (dup) throw new HttpError(409, "Den låten er allerede foreslått");
+      // DJ-sett kommer fra SoundCloud, alt annet fra Spotify. For SoundCloud lagres sporets URN i spotify_id.
+      const fromSc = b.soundcloud_urn !== undefined;
+      const t = fromSc
+        ? await getScTrack(ctx.env, String(b.soundcloud_urn ?? "")).then((x) => ({ id: x.soundcloud_urn, ...x }))
+        : await getTrack(ctx.env, String(b.spotify_id ?? "")).then((x) => ({ id: x.spotify_id, ...x }));
+      const dup = await ctx.env.DB.prepare("SELECT status FROM songs WHERE spotify_id = ? AND status != 'rejected'").bind(t.id).first();
+      if (dup) throw new HttpError(409, fromSc ? "Det settet er allerede foreslått" : "Den låten er allerede foreslått");
       const song = await ctx.env.DB.prepare(
-        "INSERT INTO songs (guest_id, spotify_id, title, artist, image_url, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING *",
+        "INSERT INTO songs (guest_id, spotify_id, title, artist, image_url, source, url, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *",
       )
-        .bind(me.id, t.spotify_id, t.title, t.artist, t.image_url, now())
+        .bind(me.id, t.id, t.title, t.artist, t.image_url, fromSc ? "soundcloud" : "spotify", t.url, now())
         .first();
       ctx.waitUntil(
-        sendPush(ctx.env, await hostIds(ctx.env), { title: "Nytt låtforslag", body: `${firstName(me)}: ${t.title} – ${t.artist}` }, { data: { tab: "approve" } }),
+        sendPush(
+          ctx.env,
+          await hostIds(ctx.env),
+          { title: fromSc ? "Nytt DJ-sett" : "Nytt låtforslag", body: `${firstName(me)}: ${t.title} – ${t.artist}` },
+          { data: { tab: "approve" } },
+        ),
       );
       return { song };
     },
@@ -162,6 +173,10 @@ export const partyRoutes: Route[] = [
       const b = await body<{ list?: string | null }>(ctx.req);
       const list = b.list ?? null;
       if (list !== null && !LISTS.includes(list as (typeof LISTS)[number])) throw new HttpError(400, "Ugyldig liste");
+      const before = await ctx.env.DB.prepare("SELECT source FROM songs WHERE id = ?").bind(Number(ctx.params.id)).first<{ source: string }>();
+      if (!before) throw new HttpError(404, "Fant ikke forslaget");
+      const fromSc = before.source === "soundcloud";
+      if (fromSc && list !== null && list !== SC_LIST) throw new HttpError(400, "DJ-sett fra SoundCloud kan bare legges i DJ set");
       const song = await ctx.env.DB.prepare("UPDATE songs SET status = ?, list = ?, decided_at = ? WHERE id = ? RETURNING *")
         .bind(list ? "approved" : "rejected", list, now(), Number(ctx.params.id))
         .first<{ guest_id: number; title: string }>();
@@ -169,8 +184,9 @@ export const partyRoutes: Route[] = [
       if (list) {
         ctx.waitUntil(sendPush(ctx.env, [song.guest_id], { title: "Låten din er med!", body: `${song.title} er lagt i ${LIST_NAMES[list]}.` }));
       }
-      // Legg låten i (eller ta den ut av) Fredriks Spotify-liste. Feiler det, står den
-      // fortsatt som godkjent og prøves igjen ved neste godkjenning eller /spotify/sync.
+      // Legg låten i (eller ta den ut av) Fredriks Spotify- eller SoundCloud-liste. Feiler det, står den
+      // fortsatt som godkjent og prøves igjen ved neste godkjenning eller /spotify/sync (/soundcloud/sync).
+      if (fromSc) return { song, soundcloud: await syncSoundCloud(ctx.env) };
       const spotify = await syncPlaylists(ctx.env);
       return { song, spotify };
     },

@@ -2,7 +2,7 @@ name: Deploy backend
 
 # Ved merge til main: test, kjør D1-migreringer og deploy Workeren til
 # Cloudflare. Krever repo-hemmeligheten CLOUDFLARE_API_TOKEN.
-# SPOTIFY_CLIENT_SECRET og APNS_KEY kopieres til Workeren hvis de finnes.
+# SPOTIFY_CLIENT_SECRET, SOUNDCLOUD_CLIENT_SECRET og APNS_KEY kopieres til Workeren hvis de finnes.
 # CLOUDFLARE_ACCOUNT_ID er valgfri: wrangler finner kontoen selv når
 # tokenet bare har tilgang til én konto (se CONTRIBUTING.md).
 on:
@@ -33,6 +33,7 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
+      SOUNDCLOUD_CLIENT_SECRET: ${{ secrets.SOUNDCLOUD_CLIENT_SECRET }}
       APNS_KEY: ${{ secrets.APNS_KEY }}
     steps:
       - uses: actions/checkout@v7
@@ -72,7 +73,7 @@ jobs:
       - name: Hemmeligheter til Workeren
         if: steps.ready.outputs.ready == 'true'
         run: |
-          for name in SPOTIFY_CLIENT_SECRET APNS_KEY; do
+          for name in SPOTIFY_CLIENT_SECRET SOUNDCLOUD_CLIENT_SECRET APNS_KEY; do
             if [ -n "${!name}" ]; then
               printf '%s' "${!name}" | npx wrangler secret put "$name"
             fi

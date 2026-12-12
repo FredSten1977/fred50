@@ -5,6 +5,9 @@ export interface Env {
   AUTH_LIMITER?: RateLimit;
   SPOTIFY_CLIENT_ID?: string;
   SPOTIFY_CLIENT_SECRET?: string;
+  // DJ-sett fra SoundCloud (krever en SoundCloud-app, som krever Artist Pro).
+  SOUNDCLOUD_CLIENT_ID?: string;
+  SOUNDCLOUD_CLIENT_SECRET?: string;
   // Pushvarsler (APNs). Uten disse sendes ingen varsler.
   APNS_KEY?: string; // innholdet i AuthKey_XXXX.p8
   APNS_KEY_ID?: string;

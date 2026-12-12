@@ -3,6 +3,7 @@ import { partyRoutes } from "./party";
 import { pushRoutes } from "./push";
 import { serveMedia, socialRoutes } from "./social";
 import { playlistRoutes } from "./playlists";
+import { soundcloudRoutes } from "./soundcloud";
 import { spotifyRoutes } from "./spotify";
 import { type Ctx, type Env, type Route, HttpError, json, sessionGuest } from "./util";
 
@@ -11,6 +12,7 @@ const routes: Route[] = [
   ...partyRoutes,
   ...spotifyRoutes,
   ...playlistRoutes,
+  ...soundcloudRoutes,
   ...socialRoutes,
   ...pushRoutes,
   ...greetingRoutes,

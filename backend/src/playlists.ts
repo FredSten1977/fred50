@@ -94,8 +94,9 @@ export interface SyncResult {
 export async function syncPlaylists(env: Env): Promise<SyncResult> {
   const r = await env.DB.prepare(
     `SELECT id, spotify_id, list, playlist_synced FROM songs
-     WHERE (status = 'approved' AND (playlist_synced IS NULL OR playlist_synced != list))
-        OR (status != 'approved' AND playlist_synced IS NOT NULL)
+     WHERE source = 'spotify' AND (
+           (status = 'approved' AND (playlist_synced IS NULL OR playlist_synced != list))
+        OR (status != 'approved' AND playlist_synced IS NOT NULL))
      ORDER BY decided_at, id`,
   ).all<{ id: number; spotify_id: string; list: string | null; playlist_synced: string | null }>();
   const out: SyncResult = { ok: true, added: 0, removed: 0 };
@@ -167,7 +168,7 @@ export async function reconcilePlaylists(env: Env): Promise<ReconcileResult> {
   const out: ReconcileResult = { ok: true, removed: 0, moved: 0 };
   // Hent radene før listene, så en låt som legges inn mens vi leser ikke feilaktig fjernes.
   const r = await env.DB.prepare(
-    "SELECT id, spotify_id, list FROM songs WHERE status = 'approved' AND list IS NOT NULL AND playlist_synced = list",
+    "SELECT id, spotify_id, list FROM songs WHERE source = 'spotify' AND status = 'approved' AND list IS NOT NULL AND playlist_synced = list",
   ).all<{ id: number; spotify_id: string; list: string }>();
   if (r.results.length === 0) return out;
   try {
@@ -291,7 +292,7 @@ export const playlistRoutes: Route[] = [
       requireHost(ctx);
       const row = await ctx.env.DB.prepare("SELECT spotify_user FROM spotify_auth WHERE id = 1").first<{ spotify_user: string | null }>();
       const waiting = await ctx.env.DB.prepare(
-        "SELECT COUNT(*) AS n FROM songs WHERE status = 'approved' AND (playlist_synced IS NULL OR playlist_synced != list)",
+        "SELECT COUNT(*) AS n FROM songs WHERE source = 'spotify' AND status = 'approved' AND (playlist_synced IS NULL OR playlist_synced != list)",
       ).first<{ n: number }>();
       const out: Record<string, unknown> = { connected: !!row, spotify_user: row?.spotify_user ?? null, waiting: waiting?.n ?? 0 };
       if (row) {
