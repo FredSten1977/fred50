@@ -154,6 +154,11 @@ struct HomeView: View {
                         }
                         .buttonStyle(.plain)
                         .tilt()
+                        NavigationLink { GreetingWriteView() } label: {
+                            FeatureTile(icon: "book.closed", title: "Skriv en hilsen", subtitle: "Til Fredriks hilsenbok. Bare han leser den.")
+                        }
+                        .buttonStyle(.plain)
+                        .tilt()
                     }
                     Button { store.selectedTab = .memories } label: {
                         FeatureTile(icon: "photo.on.rectangle", title: "Del et minne",
@@ -163,7 +168,7 @@ struct HomeView: View {
                     .tilt()
                     Button { store.selectedTab = .wall } label: {
                         FeatureTile(icon: "bubble.left.and.bubble.right", title: "Wall",
-                                    subtitle: store.posts.isEmpty ? "Skriv en hilsen" : "\(store.posts.count) innlegg")
+                                    subtitle: store.posts.isEmpty ? "Skriv til alle gjestene" : "\(store.posts.count) innlegg")
                     }
                     .buttonStyle(.plain)
                     .tilt()
