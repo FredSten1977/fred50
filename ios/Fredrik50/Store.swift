@@ -400,9 +400,10 @@ final class Store: ObservableObject {
         await run { apply(try await api.request(method, path, body: body)) }
     }
 
-    func signUpSpeech(coSpeakers: String, relation: String, minutes: Int, part: SpeechPart, note: String) async -> Bool {
+    func signUpSpeech(coSpeakers: String, relation: String, avNeeds: Bool, avDetails: String, part: SpeechPart, note: String) async -> Bool {
         await speechCall("POST", "/speeches", body: [
-            "co_speakers": coSpeakers, "relation": relation, "minutes": minutes, "part": part.rawValue, "note": note,
+            "co_speakers": coSpeakers, "relation": relation, "av_needs": avNeeds, "av_details": avNeeds ? avDetails : "",
+            "part": part.rawValue, "note": note,
         ])
     }
 

@@ -23,6 +23,9 @@ struct Speech: Decodable, Identifiable, Equatable {
     let id: Int
     let coSpeakers: String
     let minutes: Int
+    /// Om taleren trenger lyd/video. nil = ikke oppgitt (påmeldt med et eldre bygg).
+    let avNeeds: Bool?
+    let avDetails: String?
     let part: String
     let status: String
     let startedAt: String?
@@ -36,6 +39,16 @@ struct Speech: Decodable, Identifiable, Equatable {
     var isDone: Bool { endedAt != nil }
     var isActive: Bool { status != "declined" && endedAt == nil }
     var who: String { [speakerName ?? "", coSpeakers].filter { !$0.isEmpty }.joined(separator: " ") }
+    /// «Trenger lyd/video: …», «Uten lyd/video» eller tomt hvis ikke oppgitt.
+    var avText: String {
+        switch avNeeds {
+        case true?:
+            let d = (avDetails ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return d.isEmpty ? "Trenger lyd/video" : "Trenger lyd/video: \(d)"
+        case false?: return "Uten lyd/video"
+        case nil: return ""
+        }
+    }
 }
 
 struct LiveSpeech: Decodable, Equatable {
@@ -191,7 +204,8 @@ struct SpeechSignupView: View {
     @EnvironmentObject var store: Store
     @State private var coSpeakers = ""
     @State private var relation = ""
-    @State private var minutes = 3
+    @State private var avNeeds: Bool? = nil
+    @State private var avDetails = ""
     @State private var part: SpeechPart = .main
     @State private var note = ""
     @State private var sending = false
@@ -247,7 +261,7 @@ struct SpeechSignupView: View {
                 Image(systemName: s.status == "approved" ? "checkmark.seal.fill" : "clock").foregroundStyle(Theme.red)
                 Text(s.status == "approved" ? "Du står på kjøreplanen" : "Venter på toastmaster").font(.system(size: 16, weight: .semibold))
             }
-            Text("\(s.minutes) min · \(SpeechPart.title(s.part))\(s.coSpeakers.isEmpty ? "" : " · sammen med \(s.coSpeakers)")")
+            Text([SpeechPart.title(s.part), s.coSpeakers.isEmpty ? "" : "sammen med \(s.coSpeakers)", s.avText].filter { !$0.isEmpty }.joined(separator: " · "))
                 .font(.system(size: 14)).foregroundStyle(Theme.muted)
             if let r = s.reply, !r.isEmpty { Text("«\(r)»").font(.system(size: 14)) }
             Text(s.status == "approved" ? "Du får et varsel på telefonen når du er neste." : "Du får et varsel når toastmaster har svart.")
@@ -263,29 +277,44 @@ struct SpeechSignupView: View {
             Text("MELD DEG PÅ").font(Theme.title(18)).tracking(1)
             field("Hvem er du for Fredrik? (f.eks. barndomsvenn)", $relation)
             field("Taler du sammen med noen? (valgfritt, f.eks. «og Kari»)", $coSpeakers)
-            Text("Hvor lenge?").font(.system(size: 13, weight: .semibold))
-            Picker("Lengde", selection: $minutes) {
-                ForEach([2, 3, 5], id: \.self) { Text("\($0) min").tag($0) }
+            Text("Trenger du lyd eller video?").font(.system(size: 13, weight: .semibold))
+            Picker("Lyd/video", selection: $avNeeds) {
+                Text("Nei").tag(Bool?.some(false))
+                Text("Ja").tag(Bool?.some(true))
             }.pickerStyle(.segmented)
+            if avNeeds == true {
+                field("Hva trenger du? (f.eks. mikrofon, video på skjerm, musikk)", $avDetails)
+            }
             Text("Når passer det?").font(.system(size: 13, weight: .semibold))
             Picker("Når", selection: $part) {
                 ForEach(SpeechPart.allCases) { Text($0.title).tag($0) }
             }.pickerStyle(.segmented)
-            TextField("Lapp til toastmaster", text: $note, prompt: fieldPrompt("Lapp til toastmaster (mikrofon, bilder på skjerm, musikk …)"), axis: .vertical)
+            TextField("Lapp til toastmaster", text: $note, prompt: fieldPrompt("Lapp til toastmaster (valgfritt)"), axis: .vertical)
                 .lineLimit(2...5).field(padding: 10)
             Button(sending ? "Sender …" : "Meld meg på") {
                 sending = true
                 Task {
-                    if await store.signUpSpeech(coSpeakers: coSpeakers, relation: relation, minutes: minutes, part: part, note: note) {
-                        coSpeakers = ""; relation = ""; note = ""; hideKeyboard()
+                    if await store.signUpSpeech(coSpeakers: coSpeakers, relation: relation, avNeeds: avNeeds == true, avDetails: avDetails, part: part, note: note) {
+                        coSpeakers = ""; relation = ""; note = ""; avNeeds = nil; avDetails = ""; hideKeyboard()
                     }
                     sending = false
                 }
             }
             .buttonStyle(PrimaryButton(color: Theme.red))
-            .disabled(sending || relation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .opacity(relation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.5 : 1)
+            .disabled(sending || !canSend)
+            .opacity(canSend ? 1 : 0.5)
+            if !canSend {
+                Text(missingText).font(.system(size: 13)).foregroundStyle(Theme.muted)
+            }
         }.card()
+    }
+
+    private func blank(_ s: String) -> Bool { s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var canSend: Bool { !blank(relation) && avNeeds != nil && !(avNeeds == true && blank(avDetails)) }
+    private var missingText: String {
+        if blank(relation) { return "Fyll inn hvem du er for Fredrik." }
+        if avNeeds == nil { return "Svar på om du trenger lyd eller video." }
+        return "Skriv hva du trenger av lyd eller video."
     }
 
     private func field(_ prompt: String, _ text: Binding<String>) -> some View {
@@ -374,7 +403,8 @@ struct ToastmasterView: View {
     private func pendingCard(_ p: Speech) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(p.who).font(.system(size: 16, weight: .semibold))
-            Text("\(p.relation ?? "") · \(p.minutes) min · \(SpeechPart.title(p.part))").font(.system(size: 14)).foregroundStyle(Theme.muted)
+            Text([p.relation ?? "", SpeechPart.title(p.part)].filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 14)).foregroundStyle(Theme.muted)
+            avLine(p, size: 14)
             if let n = p.note, !n.isEmpty { Text("«\(n)»").font(.system(size: 14)) }
             HStack(spacing: 8) {
                 Button("Godkjenn") { Task { await store.decideSpeech(p.id, approve: true) } }.buttonStyle(PrimaryButton())
@@ -390,6 +420,7 @@ struct ToastmasterView: View {
                 Text(p.who).font(.system(size: 15, weight: .semibold)).strikethrough(p.isDone)
                 Text([p.relation ?? "", SpeechPart.title(p.part), p.isLive ? "taler nå" : ""].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.system(size: 13)).foregroundStyle(Theme.muted)
+                avLine(p, size: 13)
                 if let n = p.note, !n.isEmpty { Text("«\(n)»").font(.system(size: 13)) }
             }
             Spacer()
@@ -440,13 +471,16 @@ struct HostSpeechesView: View {
                         Text("Talene er en overraskelse. Du ser hvem som skal tale, men ikke hva de har skrevet til toastmaster.")
                             .font(.system(size: 15)).foregroundStyle(Theme.muted)
                         SpeechLiveCard()
-                        Text("\(s.program.count) taler på kjøreplanen · \(s.totalMinutes ?? 0) min\(s.pendingCount > 0 ? " · \(s.pendingCount) venter på toastmaster" : "")")
+                        Text("\(s.program.count) taler på kjøreplanen\(s.pendingCount > 0 ? " · \(s.pendingCount) venter på toastmaster" : "")")
                             .font(.system(size: 14, weight: .semibold))
                         ForEach(s.program) { p in
                             HStack {
-                                Text(p.who).font(.system(size: 15, weight: .semibold)).strikethrough(p.isDone)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(p.who).font(.system(size: 15, weight: .semibold)).strikethrough(p.isDone)
+                                    avLine(p, size: 13)
+                                }
                                 Spacer()
-                                Text("\(p.minutes) min · \(SpeechPart.title(p.part))").font(.system(size: 13)).foregroundStyle(Theme.muted)
+                                Text(SpeechPart.title(p.part)).font(.system(size: 13)).foregroundStyle(Theme.muted)
                             }.card()
                         }
                         if !s.pending.isEmpty {
@@ -454,9 +488,12 @@ struct HostSpeechesView: View {
                             ForEach(s.pending) { p in
                                 HStack {
                                     Image(systemName: "clock").foregroundStyle(Theme.red)
-                                    Text(p.who).font(.system(size: 15, weight: .semibold))
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(p.who).font(.system(size: 15, weight: .semibold))
+                                        avLine(p, size: 13)
+                                    }
                                     Spacer()
-                                    Text("\(p.minutes) min · \(SpeechPart.title(p.part))").font(.system(size: 13)).foregroundStyle(Theme.muted)
+                                    Text(SpeechPart.title(p.part)).font(.system(size: 13)).foregroundStyle(Theme.muted)
                                 }.card()
                             }
                         }
@@ -498,5 +535,15 @@ struct ToastmasterPickerView: View {
             }
         }
         .task { await store.loadGuests() }
+    }
+}
+
+/// Lyd/video for toastmaster og verten. Ja vises med ikon og farge så det er lett å se.
+@ViewBuilder func avLine(_ p: Speech, size: CGFloat) -> some View {
+    if p.avNeeds == true {
+        Label(p.avText, systemImage: "speaker.wave.2.fill")
+            .font(.system(size: size, weight: .semibold)).foregroundStyle(Theme.red)
+    } else if p.avNeeds == false {
+        Text(p.avText).font(.system(size: size)).foregroundStyle(Theme.muted)
     }
 }
