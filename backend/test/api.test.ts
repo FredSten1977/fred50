@@ -545,3 +545,68 @@ describe("gjestelisten", () => {
     expect(cleared.json.guest.bio).toBe("");
   });
 });
+
+describe("profilbilde", () => {
+  const upload = (token: string, contentType = "image/jpeg") =>
+    app.call("POST", "/media", { token, raw: new Uint8Array([1, 2, 3]), contentType });
+
+  it("gjesten setter sitt eget profilbilde, og det vises i gjestelisten, Wall og Minner", async () => {
+    const kari = await app.login(KARI);
+    const ola = await app.login(OLA);
+    const up = await upload(kari);
+    const r = await app.call("POST", "/me/photo", { token: kari, body: { media_key: up.json.key } });
+    expect(r.status).toBe(200);
+    expect(r.json.guest.photo_url).toBe(`/media/${up.json.key}`);
+    expect((await app.call("GET", "/me", { token: kari })).json.guest.photo_url).toBe(`/media/${up.json.key}`);
+
+    const list = await app.call("GET", "/guestlist", { token: ola });
+    const k = list.json.guests.find((g: { name: string }) => g.name === "Kari Nordmann");
+    const o = list.json.guests.find((g: { name: string }) => g.name === "Ola Hansen");
+    expect(k.photo_url).toBe(`/media/${up.json.key}`);
+    expect(o.photo_url).toBeNull();
+
+    const p = await app.call("POST", "/posts", { token: kari, body: { text: "Hei" } });
+    expect(p.json.post.author_photo_url).toBe(`/media/${up.json.key}`);
+    await app.call("POST", `/posts/${p.json.post.id}/comments`, { token: kari, body: { text: "Meg igjen" } });
+    const posts = (await app.call("GET", "/posts", { token: ola })).json.posts;
+    expect(posts[0].author_photo_url).toBe(`/media/${up.json.key}`);
+    expect(posts[0].comments[0].author_photo_url).toBe(`/media/${up.json.key}`);
+
+    await app.call("POST", "/memories", { token: kari, body: { text: "Russetiden", year: 1995 } });
+    const mem = (await app.call("GET", "/memories", { token: ola })).json.memories;
+    expect(mem[0].author_photo_url).toBe(`/media/${up.json.key}`);
+  });
+
+  it("nytt bilde erstatter det gamle, og det gamle slettes", async () => {
+    const kari = await app.login(KARI);
+    const first = await upload(kari);
+    await app.call("POST", "/me/photo", { token: kari, body: { media_key: first.json.key } });
+    const second = await upload(kari);
+    const r = await app.call("POST", "/me/photo", { token: kari, body: { media_key: second.json.key } });
+    expect(r.json.guest.photo_url).toBe(`/media/${second.json.key}`);
+    expect(app.media.objects.has(first.json.key)).toBe(false);
+    expect(app.media.objects.has(second.json.key)).toBe(true);
+
+    const del = await app.call("DELETE", "/me/photo", { token: kari });
+    expect(del.json.guest.photo_url).toBeNull();
+    expect(app.media.objects.has(second.json.key)).toBe(false);
+  });
+
+  it("avviser video, ukjente filer, filer som er i bruk og manglende innlogging", async () => {
+    const kari = await app.login(KARI);
+    const ola = await app.login(OLA);
+    const video = await upload(kari, "video/mp4");
+    expect((await app.call("POST", "/me/photo", { token: kari, body: { media_key: video.json.key } })).status).toBe(400);
+    expect((await app.call("POST", "/me/photo", { token: kari, body: { media_key: "0".repeat(32) + ".jpg" } })).status).toBe(400);
+    expect((await app.call("POST", "/me/photo", { token: kari, body: {} })).status).toBe(400);
+    expect((await app.call("POST", "/me/photo", { body: { media_key: video.json.key } })).status).toBe(401);
+
+    // Et bilde fra et innlegg, eller en annens profilbilde, kan ikke brukes (det ville blitt slettet sammen med dem).
+    const img = await upload(kari);
+    await app.call("POST", "/posts", { token: kari, body: { media_key: img.json.key } });
+    expect((await app.call("POST", "/me/photo", { token: kari, body: { media_key: img.json.key } })).status).toBe(400);
+    const mine = await upload(kari);
+    await app.call("POST", "/me/photo", { token: kari, body: { media_key: mine.json.key } });
+    expect((await app.call("POST", "/me/photo", { token: ola, body: { media_key: mine.json.key } })).status).toBe(400);
+  });
+});
