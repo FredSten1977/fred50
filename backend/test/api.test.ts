@@ -155,6 +155,50 @@ describe("hilsener til Fredrik", () => {
       ["Ola Hansen", "Fra Ola"],
     ]);
   });
+  it("hilsenen kan ha bilder og video, og verten ser dem i boken", async () => {
+    const kari = await app.login(KARI);
+    const up = (type: string) => app.call("POST", "/media", { token: kari, raw: new Uint8Array([1, 2, 3]), contentType: type });
+    const bilde = (await up("image/jpeg")).json.key;
+    const video = (await up("video/mp4")).json.key;
+    // Bare bilder/video uten tekst er lov.
+    const r = await app.call("POST", "/greetings/mine", { token: kari, body: { text: "", media_keys: [video, bilde] } });
+    expect(r.status).toBe(200);
+    expect(r.json.greeting.media).toEqual([
+      { key: video, type: "video", url: `/media/${video}` },
+      { key: bilde, type: "image", url: `/media/${bilde}` },
+    ]);
+    // Eldre app uten media_keys beholder vedleggene.
+    await app.call("POST", "/greetings/mine", { token: kari, body: { text: "Kjære Fredrik" } });
+    expect((await app.call("GET", "/greetings/mine", { token: kari })).json.greeting.media).toHaveLength(2);
+    const book = await app.call("GET", "/greetings", { token: await app.login(HOST) });
+    expect(book.json.greetings[0]).toMatchObject({ guest_name: "Kari Nordmann", text: "Kjære Fredrik" });
+    expect(book.json.greetings[0].media.map((m: { type: string }) => m.type)).toEqual(["video", "image"]);
+    // Fjernes et vedlegg, slettes filen.
+    await app.call("POST", "/greetings/mine", { token: kari, body: { text: "Kjære Fredrik", media_keys: [bilde] } });
+    expect(app.media.objects.has(video)).toBe(false);
+    expect(app.media.objects.has(bilde)).toBe(true);
+    // Trekkes hilsenen, slettes resten.
+    await app.call("DELETE", "/greetings/mine", { token: kari });
+    expect(app.media.objects.has(bilde)).toBe(false);
+  });
+  it("avviser ugyldige vedlegg og sletter ikke andres filer", async () => {
+    const kari = await app.login(KARI);
+    const ola = await app.login(OLA);
+    expect((await app.call("POST", "/greetings/mine", { token: kari, body: { text: "", media_keys: [] } })).status).toBe(400);
+    expect((await app.call("POST", "/greetings/mine", { token: kari, body: { text: "Hei", media_keys: ["../hemmelig"] } })).status).toBe(400);
+    expect((await app.call("POST", "/greetings/mine", { token: kari, body: { text: "Hei", media_keys: [`${"a".repeat(32)}.jpg`] } })).status).toBe(400);
+    expect((await app.call("POST", "/greetings/mine", { token: kari, body: { text: "Hei", media_keys: "x" } })).status).toBe(400);
+    const keys = [];
+    for (let i = 0; i < 11; i++) keys.push((await app.call("POST", "/media", { token: kari, raw: new Uint8Array([i]), contentType: "image/png" })).json.key);
+    expect((await app.call("POST", "/greetings/mine", { token: kari, body: { text: "Hei", media_keys: keys } })).status).toBe(400);
+    expect((await app.call("POST", "/greetings/mine", { token: kari, body: { text: "Hei", media_keys: [keys[0], keys[0]] } })).status).toBe(400);
+    // Ola legger ut et bilde i Wall. Kari legger ved samme fil og trekker hilsenen: bildet i Wall blir.
+    const olas = (await app.call("POST", "/media", { token: ola, raw: new Uint8Array([9]), contentType: "image/jpeg" })).json.key;
+    await app.call("POST", "/posts", { token: ola, body: { text: "Fra Ola", media_key: olas } });
+    await app.call("POST", "/greetings/mine", { token: kari, body: { text: "Hei", media_keys: [olas] } });
+    await app.call("DELETE", "/greetings/mine", { token: kari });
+    expect(app.media.objects.has(olas)).toBe(true);
+  });
   it("en gjest kan trekke hilsenen sin", async () => {
     const kari = await app.login(KARI);
     await app.call("POST", "/greetings/mine", { token: kari, body: { text: "Fra Kari" } });
