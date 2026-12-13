@@ -81,6 +81,7 @@ struct MemoriesView: View {
                     }
                     if !m.text.isEmpty { Text(m.text).font(.system(size: 16)) }
                     HStack {
+                        GuestAvatar(name: m.author, photoUrl: m.authorPhotoUrl, size: 24)
                         Text(m.author).font(.system(size: 13)).foregroundStyle(Theme.muted)
                         Spacer()
                         if m.mine || store.isHost {
@@ -131,7 +132,10 @@ struct WallView: View {
                     ForEach(store.posts) { p in
                         VStack(alignment: .leading, spacing: 6) {
                             if p.pinned { Text("Festet av Fredrik").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.cream.opacity(0.8)) }
-                            Text("\(p.author) · \(relativeTime(p.createdAt))").font(.system(size: 13, weight: .semibold)).opacity(0.8)
+                            HStack(spacing: 8) {
+                                GuestAvatar(name: p.author, photoUrl: p.authorPhotoUrl, size: 32)
+                                Text("\(p.author) · \(relativeTime(p.createdAt))").font(.system(size: 13, weight: .semibold)).opacity(0.8)
+                            }
                             if p.mediaUrl != nil {
                                 RemoteMedia(path: p.mediaUrl, type: p.mediaType, zoomable: true)
                                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -246,6 +250,7 @@ private struct PostComments: View {
             }
             ForEach(shown) { c in
                 HStack(alignment: .top, spacing: 6) {
+                    GuestAvatar(name: c.author, photoUrl: c.authorPhotoUrl, size: 24)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(c.author) · \(relativeTime(c.createdAt))").font(.system(size: 12, weight: .semibold)).opacity(0.7)
                         Text(c.text).font(.system(size: 14))

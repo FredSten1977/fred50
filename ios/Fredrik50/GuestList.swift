@@ -7,6 +7,7 @@ struct GuestListView: View {
 
     var body: some View {
         Screen(title: "Gjestelisten", eyebrow: eyebrow) {
+            MyPhotoCard()
             if store.isHost {
                 Text("Skriv 2–3 setninger om hver gjest. Alle gjestene ser det du skriver.")
                     .font(.system(size: 14)).foregroundStyle(Theme.muted)
@@ -43,12 +44,7 @@ struct GuestListCard: View {
         let bio = (g.bio ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
-                Text(initials(g.name))
-                    .font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.cream)
-                    .frame(width: 40, height: 40)
-                    .background(LinearGradient(colors: [Theme.redLight, Theme.red, Theme.redDark],
-                                               startPoint: .topLeading, endPoint: .bottomTrailing),
-                                in: Circle())
+                GuestAvatar(name: g.name, photoUrl: g.photoUrl, size: 56, zoomable: true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(g.name + (g.plusOne ? " (+1)" : "")).font(.system(size: 16, weight: .semibold))
                     Text(status(g)).font(.system(size: 13)).foregroundStyle(Theme.muted)
@@ -93,9 +89,5 @@ struct GuestListCard: View {
     private func status(_ g: Guest) -> String {
         if g.isHost { return "Jubilanten" }
         return g.rsvp == "coming" ? "Kommer" : "Har ikke svart ennå"
-    }
-
-    private func initials(_ name: String) -> String {
-        name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
     }
 }
