@@ -2,6 +2,7 @@
 
 import { hostIds, sendPush } from "./push";
 import { reconcileIfDue, syncPlaylists } from "./playlists";
+import { mediaRef } from "./social";
 import { getTrack } from "./spotify";
 import { type GuestRow, type Route, HttpError, body, newToken, now, publicGuest, rateLimit, requireHost, requireMe, text } from "./util";
 
@@ -44,6 +45,43 @@ export const partyRoutes: Route[] = [
     },
   ],
   ["GET", "/me", async (ctx) => ({ guest: publicGuest(requireMe(ctx)) })],
+
+  // ---------- profilbilde ----------
+  // Gjesten laster først opp bildet med POST /media, og setter det så som sitt profilbilde.
+  // Det gamle bildet slettes fra R2. Bildet vises i gjestelisten og ved navnet i Wall og Minner.
+  [
+    "POST",
+    "/me/photo",
+    async (ctx) => {
+      const me = requireMe(ctx);
+      const b = await body<{ media_key?: string }>(ctx.req);
+      const media = await mediaRef(ctx, b.media_key);
+      if (!media) throw new HttpError(400, "Velg et bilde");
+      if (media.kind !== "image") throw new HttpError(400, "Profilbildet må være et bilde, ikke video");
+      if (media.key === me.photo_key) return { guest: publicGuest(me) };
+      // Samme fil kan ikke være både profilbilde og innlegg/minne (den slettes sammen med dem).
+      const used = await ctx.env.DB.prepare(
+        `SELECT 1 FROM posts WHERE media_key = ? UNION ALL SELECT 1 FROM memories WHERE media_key = ?
+         UNION ALL SELECT 1 FROM guests WHERE photo_key = ? LIMIT 1`,
+      )
+        .bind(media.key, media.key, media.key)
+        .first();
+      if (used) throw new HttpError(400, "Bildet er allerede i bruk. Last det opp på nytt.");
+      const g = await ctx.env.DB.prepare("UPDATE guests SET photo_key = ? WHERE id = ? RETURNING *").bind(media.key, me.id).first<GuestRow>();
+      if (me.photo_key) await ctx.env.MEDIA.delete(me.photo_key);
+      return { guest: publicGuest(g!) };
+    },
+  ],
+  [
+    "DELETE",
+    "/me/photo",
+    async (ctx) => {
+      const me = requireMe(ctx);
+      const g = await ctx.env.DB.prepare("UPDATE guests SET photo_key = NULL WHERE id = ? RETURNING *").bind(me.id).first<GuestRow>();
+      if (me.photo_key) await ctx.env.MEDIA.delete(me.photo_key);
+      return { guest: publicGuest(g!) };
+    },
+  ],
   [
     "POST",
     "/logout",
