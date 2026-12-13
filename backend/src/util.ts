@@ -19,6 +19,8 @@ export interface GuestRow {
   plus_one: number;
   is_host: number;
   rsvp: string;
+  /** Vertens beskrivelse av gjesten (migrering 0009). */
+  bio?: string;
   created_at: string;
 }
 
@@ -97,6 +99,7 @@ export function publicGuest(g: GuestRow, withCode = false) {
     plus_one: !!g.plus_one,
     is_host: !!g.is_host,
     rsvp: g.rsvp,
+    bio: g.bio ?? "",
     ...(withCode ? { code: g.code } : {}),
   };
 }
