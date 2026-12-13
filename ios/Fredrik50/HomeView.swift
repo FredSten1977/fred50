@@ -150,21 +150,23 @@ struct HomeView: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 14) {
-                    Button { store.selectedTab = .songs } label: { FestlistaTile() }
+                    // Hilsenboken og talen først, så gjestene ser dem uten å sveipe.
+                    if !store.isHost {
+                        NavigationLink { GreetingWriteView() } label: {
+                            FeatureTile(icon: "book.closed", title: "Skriv en hilsen",
+                                        subtitle: "I Fredriks hilsenbok. Bare han får lese den.")
+                        }
                         .buttonStyle(.plain)
                         .tilt()
-                    if !store.isHost {
                         NavigationLink { SpeechSignupView() } label: {
                             FeatureTile(icon: "mic", title: "Hold en tale", subtitle: speechSubtitle)
                         }
                         .buttonStyle(.plain)
                         .tilt()
-                        NavigationLink { GreetingWriteView() } label: {
-                            FeatureTile(icon: "book.closed", title: "Skriv en hilsen", subtitle: "Til Fredriks hilsenbok. Bare han leser den.")
-                        }
+                    }
+                    Button { store.selectedTab = .songs } label: { FestlistaTile() }
                         .buttonStyle(.plain)
                         .tilt()
-                    }
                     Button { store.selectedTab = .memories } label: {
                         FeatureTile(icon: "photo.on.rectangle", title: "Del et minne",
                                     subtitle: store.memories.isEmpty ? "Bilder fra før" : "\(store.memories.count) minner")
