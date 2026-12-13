@@ -1,7 +1,7 @@
 // Wall (tekst, bilder, video og kommentarer) og Minner (bilde og tekst fra et år gjesten velger, eller uten årstall).
 
 import { sendPush } from "./push";
-import { type Ctx, type GuestRow, type Route, HttpError, body, newToken, now, requireMe, text } from "./util";
+import { type Ctx, type GuestRow, type Route, HttpError, body, newToken, now, photoUrl, requireMe, text } from "./util";
 
 export const MEDIA_TYPES: Record<string, { ext: string; kind: "image" | "video" }> = {
   "image/jpeg": { ext: "jpg", kind: "image" },
@@ -17,7 +17,7 @@ export const FIRST_YEAR = 1976;
 export const LAST_YEAR = 2027;
 
 /** Bilde eller video som allerede er lastet opp med POST /media. */
-async function mediaRef(ctx: Ctx, key: unknown): Promise<{ key: string; kind: string } | null> {
+export async function mediaRef(ctx: Ctx, key: unknown): Promise<{ key: string; kind: string } | null> {
   if (key === undefined || key === null || key === "") return null;
   if (typeof key !== "string" || !/^[0-9a-f]{32}\.(jpg|png|heic|mp4|mov)$/.test(key)) throw new HttpError(400, "Ugyldig media");
   const head = await ctx.env.MEDIA.head(key);
@@ -27,7 +27,7 @@ async function mediaRef(ctx: Ctx, key: unknown): Promise<{ key: string; kind: st
 
 const mediaUrl = (key: string | null) => (key ? `/media/${key}` : null);
 
-type CommentRow = { id: number; post_id: number; guest_id: number; text: string; created_at: string; author: string };
+type CommentRow = { id: number; post_id: number; guest_id: number; text: string; created_at: string; author: string; author_photo_key?: string | null };
 
 /** Kommentaren slik appen får den. Verten kan slette alle, gjester bare sine egne. */
 const publicComment = (c: CommentRow, me: GuestRow) => ({
@@ -36,6 +36,7 @@ const publicComment = (c: CommentRow, me: GuestRow) => ({
   text: c.text,
   created_at: c.created_at,
   author: c.author,
+  author_photo_url: photoUrl(c.author_photo_key),
   mine: c.guest_id === me.id,
   can_delete: c.guest_id === me.id || !!me.is_host,
 });
@@ -69,7 +70,7 @@ export const socialRoutes: Route[] = [
     async (ctx) => {
       const me = requireMe(ctx);
       const r = await ctx.env.DB.prepare(
-        `SELECT p.*, g.name AS author,
+        `SELECT p.*, g.name AS author, g.photo_key AS author_photo_key,
            (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id) AS likes,
            EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.guest_id = ?) AS liked
          FROM posts p JOIN guests g ON g.id = p.guest_id
@@ -81,7 +82,7 @@ export const socialRoutes: Route[] = [
       const byPost = new Map<number, ReturnType<typeof publicComment>[]>();
       if (ids.length > 0) {
         const c = await ctx.env.DB.prepare(
-          `SELECT c.*, g.name AS author FROM post_comments c JOIN guests g ON g.id = c.guest_id
+          `SELECT c.*, g.name AS author, g.photo_key AS author_photo_key FROM post_comments c JOIN guests g ON g.id = c.guest_id
            WHERE c.post_id IN (SELECT id FROM posts ORDER BY pinned DESC, created_at DESC, id DESC LIMIT 200)
            ORDER BY c.created_at, c.id`,
         ).all<CommentRow>();
@@ -97,6 +98,7 @@ export const socialRoutes: Route[] = [
           pinned: !!p.pinned,
           liked: !!p.liked,
           media_url: mediaUrl(p.media_key as string | null),
+          author_photo_url: photoUrl(p.author_photo_key as string | null),
           mine: p.guest_id === me.id,
           comments: byPost.get(p.id as number) ?? [],
         })),
@@ -114,7 +116,7 @@ export const socialRoutes: Route[] = [
       const p = await ctx.env.DB.prepare("INSERT INTO posts (guest_id, text, media_key, media_type, created_at) VALUES (?, ?, ?, ?, ?) RETURNING *")
         .bind(me.id, t, media?.key ?? null, media?.kind ?? null, now())
         .first<Record<string, unknown>>();
-      return { post: { ...p, author: me.name, likes: 0, liked: false, pinned: false, mine: true, media_url: mediaUrl(media?.key ?? null), comments: [] } };
+      return { post: { ...p, author: me.name, author_photo_url: photoUrl(me.photo_key), likes: 0, liked: false, pinned: false, mine: true, media_url: mediaUrl(media?.key ?? null), comments: [] } };
     },
   ],
   [
@@ -190,7 +192,7 @@ export const socialRoutes: Route[] = [
           ),
         );
       }
-      return { comment: publicComment({ ...c!, author: me.name }, me) };
+      return { comment: publicComment({ ...c!, author: me.name, author_photo_key: me.photo_key }, me) };
     },
   ],
   [
@@ -213,12 +215,17 @@ export const socialRoutes: Route[] = [
     async (ctx) => {
       const me = requireMe(ctx);
       const r = await ctx.env.DB.prepare(
-        "SELECT m.*, g.name AS author FROM memories m JOIN guests g ON g.id = m.guest_id ORDER BY m.year IS NULL, m.year, m.created_at",
+        "SELECT m.*, g.name AS author, g.photo_key AS author_photo_key FROM memories m JOIN guests g ON g.id = m.guest_id ORDER BY m.year IS NULL, m.year, m.created_at",
       ).all<Record<string, unknown>>();
       return {
         first_year: FIRST_YEAR,
         last_year: LAST_YEAR,
-        memories: r.results.map((m) => ({ ...m, media_url: mediaUrl(m.media_key as string | null), mine: m.guest_id === me.id })),
+        memories: r.results.map((m) => ({
+          ...m,
+          media_url: mediaUrl(m.media_key as string | null),
+          author_photo_url: photoUrl(m.author_photo_key as string | null),
+          mine: m.guest_id === me.id,
+        })),
       };
     },
   ],
@@ -237,7 +244,7 @@ export const socialRoutes: Route[] = [
       const m = await ctx.env.DB.prepare("INSERT INTO memories (guest_id, year, text, media_key, media_type, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING *")
         .bind(me.id, year, t, media?.key ?? null, media?.kind ?? null, now())
         .first<Record<string, unknown>>();
-      return { memory: { ...m, author: me.name, mine: true, media_url: mediaUrl(media?.key ?? null) } };
+      return { memory: { ...m, author: me.name, author_photo_url: photoUrl(me.photo_key), mine: true, media_url: mediaUrl(media?.key ?? null) } };
     },
   ],
   [
