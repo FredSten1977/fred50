@@ -11,6 +11,8 @@ struct Guest: Codable, Equatable, Identifiable {
     var isToastmaster: Bool?
     /// Fredriks 2–3 setninger om gjesten (vises i gjestelisten). Valgfri, så appen tåler eldre backend.
     var bio: String?
+    /// Profilbildet gjesten har lastet opp selv (/media/…). nil = initialer.
+    var photoUrl: String?
     var firstName: String { name.components(separatedBy: " ").first ?? name }
 }
 
@@ -83,6 +85,8 @@ struct Post: Decodable, Identifiable {
     var pinned: Bool
     let createdAt: String
     let author: String
+    /// Forfatterens profilbilde. Valgfri, så appen tåler en backend uten profilbilder.
+    var authorPhotoUrl: String?
     var likes: Int
     var liked: Bool
     let mine: Bool
@@ -96,6 +100,7 @@ struct PostComment: Decodable, Identifiable {
     let text: String
     let createdAt: String
     let author: String
+    var authorPhotoUrl: String?
     let mine: Bool
     /// Verten kan slette alle kommentarer, gjester bare sine egne.
     let canDelete: Bool
@@ -108,6 +113,7 @@ struct Memory: Decodable, Identifiable {
     let mediaUrl: String?
     let mediaType: String?
     let author: String
+    var authorPhotoUrl: String?
     let mine: Bool
 }
 
@@ -399,6 +405,33 @@ final class Store: ObservableObject {
         let ok = await run { _ = try await api.request("POST", "/guests/\(g.id)/bio", body: ["bio": bio], as: GuestResponse.self) }
         if ok { await loadGuestList() }
         return ok
+    }
+
+    // MARK: Profilbilde
+
+    /// Laster opp bildet og setter det som gjestens profilbilde (det gamle slettes på serveren).
+    func setPhoto(_ media: PickedMedia) async -> Bool {
+        let ok = await run {
+            let key = try await api.upload(media).key
+            let r: GuestResponse = try await api.request("POST", "/me/photo", body: ["media_key": key])
+            save(r.guest)
+        }
+        if ok { await refreshAfterPhotoChange() }
+        return ok
+    }
+
+    func removePhoto() async {
+        let ok = await run {
+            let r: GuestResponse = try await api.request("DELETE", "/me/photo")
+            save(r.guest)
+        }
+        if ok { await refreshAfterPhotoChange() }
+    }
+
+    /// Bildet vises i gjestelisten og ved navnet i Wall, så de lastes på nytt.
+    private func refreshAfterPhotoChange() async {
+        await loadGuestList()
+        await loadPosts()
     }
 
     // MARK: Hold en tale

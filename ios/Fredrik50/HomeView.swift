@@ -37,6 +37,11 @@ struct HomeView: View {
                         PinnedNote(time: relativeTime(latest.createdAt), text: latest.body)
                     }
 
+                    // Til gjesten har lagt inn et bilde av seg selv. Etterpå byttes det i Gjestelisten.
+                    if store.guest?.photoUrl == nil && store.rsvp != .declined {
+                        MyPhotoCard()
+                    }
+
                     if !store.isHost {
                         MessageHostCard()
                     }
