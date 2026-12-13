@@ -184,10 +184,13 @@ struct MediaPickerField: View {
 }
 
 /// Bilde eller video fra serveren.
+/// Med `zoomable` åpnes bildet i fullskjerm når gjesten trykker på det, der det kan knipes for å zoome.
 struct RemoteMedia: View {
     let path: String?
     let type: String?
     var height: CGFloat = 240
+    var zoomable = false
+    @State private var showFull = false
 
     var body: some View {
         if let url = API.shared.url(path) {
@@ -205,8 +208,149 @@ struct RemoteMedia: View {
                     }
                 }
                 .frame(maxWidth: .infinity).frame(height: height).clipped().contentShape(Rectangle()).background(Theme.line)
+                .onTapGesture { if zoomable { showFull = true } }
+                .accessibilityAddTraits(zoomable ? .isButton : [])
+                .accessibilityHint(zoomable ? "Åpner bildet i fullskjerm" : "")
+                .fullScreenCover(isPresented: $showFull) { ZoomableImageViewer(url: url) }
             }
         }
+    }
+}
+
+/// Fullskjermvisning av ett bilde. Knip for å zoome, dra for å flytte rundt,
+/// dobbelttrykk for å zoome inn og ut. Lukkes med krysset eller ved å dra ned når bildet ikke er zoomet.
+struct ZoomableImageViewer: View {
+    let url: URL
+    @Environment(\.dismiss) private var dismiss
+    @State private var image: UIImage?
+    @State private var failed = false
+    @State private var zoomed = false
+    @State private var dragDown: CGFloat = 0
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black.opacity(1 - min(Double(dragDown) / 400, 0.6)).ignoresSafeArea()
+            Group {
+                if let image {
+                    ZoomScrollView(image: image, zoomed: $zoomed)
+                        .ignoresSafeArea()
+                        .offset(y: dragDown)
+                        .simultaneousGesture(DragGesture(minimumDistance: 20)
+                            .onChanged { v in dragDown = max(0, v.translation.height) }
+                            .onEnded { v in
+                                if v.translation.height > 120 || v.predictedEndTranslation.height > 300 { dismiss() }
+                                else { withAnimation(.spring) { dragDown = 0 } }
+                            }, including: zoomed ? .subviews : .all)
+                } else if failed {
+                    VStack(spacing: 8) {
+                        Image(systemName: "photo").font(.system(size: 40))
+                        Text("Klarte ikke å laste bildet")
+                    }
+                    .foregroundStyle(.white.opacity(0.7))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            Button { dismiss() } label: {
+                Image(systemName: "xmark").font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
+                    .frame(width: 44, height: 44).background(Circle().fill(.black.opacity(0.5)))
+            }
+            .padding(.trailing, 16).padding(.top, 8)
+            .accessibilityLabel("Lukk")
+        }
+        .statusBarHidden()
+        .task {
+            do {
+                let (data, _) = try await URLSession.shared.data(from: url)
+                if let img = UIImage(data: data) { image = img } else { failed = true }
+            } catch { failed = true }
+        }
+    }
+}
+
+/// UIScrollView gir den samme knip-, dra- og sprett-følelsen som i Bilder-appen.
+private struct ZoomScrollView: UIViewRepresentable {
+    let image: UIImage
+    @Binding var zoomed: Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator(zoomed: $zoomed) }
+
+    func makeUIView(context: Context) -> UIScrollView {
+        let scroll = CenteringScrollView()
+        scroll.delegate = context.coordinator
+        scroll.minimumZoomScale = 1
+        scroll.maximumZoomScale = 5
+        scroll.bouncesZoom = true
+        scroll.showsVerticalScrollIndicator = false
+        scroll.showsHorizontalScrollIndicator = false
+        scroll.contentInsetAdjustmentBehavior = .never
+        scroll.backgroundColor = .clear
+
+        let imageView = UIImageView(image: image)
+        imageView.contentMode = .scaleAspectFit
+        imageView.isUserInteractionEnabled = true
+        scroll.addSubview(imageView)
+        scroll.imageView = imageView
+        context.coordinator.imageView = imageView
+
+        let doubleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTapped(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        scroll.addGestureRecognizer(doubleTap)
+        return scroll
+    }
+
+    func updateUIView(_ scroll: UIScrollView, context: Context) {}
+
+    final class Coordinator: NSObject, UIScrollViewDelegate {
+        @Binding var zoomed: Bool
+        weak var imageView: UIImageView?
+        init(zoomed: Binding<Bool>) { _zoomed = zoomed }
+
+        func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
+
+        func scrollViewDidZoom(_ scrollView: UIScrollView) {
+            (scrollView as? CenteringScrollView)?.centerImage()
+            let isZoomed = scrollView.zoomScale > 1.01
+            if isZoomed != zoomed { zoomed = isZoomed }
+        }
+
+        @objc func doubleTapped(_ tap: UITapGestureRecognizer) {
+            guard let scroll = tap.view as? UIScrollView, let imageView else { return }
+            if scroll.zoomScale > 1.01 {
+                scroll.setZoomScale(1, animated: true)
+            } else {
+                let point = tap.location(in: imageView)
+                let scale: CGFloat = 2.5
+                let size = CGSize(width: scroll.bounds.width / scale, height: scroll.bounds.height / scale)
+                scroll.zoom(to: CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2,
+                                       width: size.width, height: size.height), animated: true)
+            }
+        }
+    }
+}
+
+/// Holder bildet tilpasset skjermen og midtstilt, også mens det zoomes.
+private final class CenteringScrollView: UIScrollView {
+    weak var imageView: UIImageView?
+    private var lastSize: CGSize = .zero
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let imageView, let image = imageView.image, bounds.size != lastSize, bounds.width > 0 else { return }
+        lastSize = bounds.size
+        setZoomScale(1, animated: false)
+        let ratio = min(bounds.width / image.size.width, bounds.height / image.size.height)
+        let fitted = CGSize(width: image.size.width * ratio, height: image.size.height * ratio)
+        imageView.frame = CGRect(origin: .zero, size: fitted)
+        contentSize = fitted
+        centerImage()
+    }
+
+    func centerImage() {
+        guard let imageView else { return }
+        imageView.center = CGPoint(x: max(contentSize.width, bounds.width) / 2,
+                                   y: max(contentSize.height, bounds.height) / 2)
     }
 }
 
