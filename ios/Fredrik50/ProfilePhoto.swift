@@ -2,12 +2,14 @@ import PhotosUI
 import SwiftUI
 
 /// Rundt profilbilde av en gjest. Uten bilde vises initialene på rød bunn.
-/// Med `zoomable` åpnes bildet i fullskjerm når man trykker på det.
+/// Har gjesten et bilde, åpnes det stort i fullskjerm når man trykker på det,
+/// uansett hvor avataren vises (Wall, kommentarer, Minner, Gjestelisten).
+/// Sett `zoomable: false` der trykket skal brukes til noe annet.
 struct GuestAvatar: View {
     let name: String
     let photoUrl: String?
     var size: CGFloat = 40
-    var zoomable = false
+    var zoomable = true
     @State private var showFull = false
 
     var body: some View {
@@ -20,10 +22,11 @@ struct GuestAvatar: View {
                     default: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.line)
                     }
                 }
+                .contentShape(Circle())
                 .onTapGesture { if zoomable { showFull = true } }
                 .accessibilityAddTraits(zoomable ? .isButton : [])
                 .accessibilityHint(zoomable ? "Åpner bildet i fullskjerm" : "")
-                .fullScreenCover(isPresented: $showFull) { ZoomableImageViewer(url: url) }
+                .fullScreenCover(isPresented: $showFull) { ZoomableImageViewer(url: url, caption: name) }
             } else {
                 initialsView
             }

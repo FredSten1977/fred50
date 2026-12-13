@@ -221,6 +221,8 @@ struct RemoteMedia: View {
 /// dobbelttrykk for å zoome inn og ut. Lukkes med krysset eller ved å dra ned når bildet ikke er zoomet.
 struct ZoomableImageViewer: View {
     let url: URL
+    /// Valgfri tekst nederst, f.eks. navnet på gjesten når et profilbilde vises.
+    var caption: String? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var image: UIImage?
     @State private var failed = false
@@ -258,6 +260,17 @@ struct ZoomableImageViewer: View {
             }
             .padding(.trailing, 16).padding(.top, 8)
             .accessibilityLabel("Lukk")
+        }
+        .overlay(alignment: .bottom) {
+            if let caption, !caption.isEmpty, image != nil, !zoomed {
+                Text(caption)
+                    .font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+                    .background(Capsule().fill(.black.opacity(0.5)))
+                    .padding(.bottom, 24)
+                    .offset(y: dragDown)
+                    .allowsHitTesting(false)
+            }
         }
         .statusBarHidden()
         .task {
