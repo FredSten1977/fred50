@@ -9,6 +9,8 @@ struct Guest: Codable, Equatable, Identifiable {
     var rsvp: String
     var code: String?
     var isToastmaster: Bool?
+    /// Fredriks 2–3 setninger om gjesten (vises i gjestelisten). Valgfri, så appen tåler eldre backend.
+    var bio: String?
     var firstName: String { name.components(separatedBy: " ").first ?? name }
 }
 
@@ -147,6 +149,8 @@ final class Store: ObservableObject {
     @Published var messages: [HostMessage] = []
     @Published var broadcasts: [Broadcast] = []
     @Published var guests: [Guest] = []
+    /// Gjestelisten alle ser (uten koder og uten de som har meldt seg av).
+    @Published var guestList: [Guest] = []
     @Published var speeches: SpeechState?
     /// Hilsenboken (bare verten får den fra serveren).
     @Published var greetings: [Greeting] = []
@@ -381,6 +385,20 @@ final class Store: ObservableObject {
         }
         await loadGuests()
         return created
+    }
+
+    // MARK: Gjestelisten
+
+    func loadGuestList() async {
+        struct R: Decodable { let guests: [Guest] }
+        await run { guestList = (try await api.request("GET", "/guestlist") as R).guests }
+    }
+
+    /// Verten skriver eller endrer beskrivelsen av en gjest. Tom tekst fjerner den.
+    func setBio(_ g: Guest, _ bio: String) async -> Bool {
+        let ok = await run { _ = try await api.request("POST", "/guests/\(g.id)/bio", body: ["bio": bio], as: GuestResponse.self) }
+        if ok { await loadGuestList() }
+        return ok
     }
 
     // MARK: Hold en tale

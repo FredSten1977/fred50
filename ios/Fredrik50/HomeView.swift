@@ -172,6 +172,11 @@ struct HomeView: View {
                     }
                     .buttonStyle(.plain)
                     .tilt()
+                    NavigationLink { GuestListView() } label: {
+                        FeatureTile(icon: "person.3", title: "Gjestelisten", subtitle: "Hvem kommer, med Fredriks ord om hver")
+                    }
+                    .buttonStyle(.plain)
+                    .tilt()
                 }
                 .padding(.horizontal, 22)
                 .padding(.top, 4)
