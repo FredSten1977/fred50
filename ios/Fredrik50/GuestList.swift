@@ -1,7 +1,9 @@
+import PhotosUI
 import SwiftUI
 
 /// Gjestelisten som alle gjestene ser, med Fredriks egne ord om hver gjest.
-/// Verten kan skrive eller endre 2–3 setninger om hver gjest rett i listen.
+/// Verten kan skrive eller endre 2–3 setninger om hver gjest rett i listen,
+/// og laste opp profilbilde for gjester som ikke har gjort det selv.
 struct GuestListView: View {
     @EnvironmentObject var store: Store
 
@@ -36,6 +38,9 @@ struct GuestListCard: View {
     @State private var writing = false
     @State private var text = ""
     @State private var saving = false
+    @State private var photoItem: PhotosPickerItem?
+    @State private var photoBusy = false
+    @State private var photoError: String?
 
     private let maxLength = 500
 
@@ -45,6 +50,7 @@ struct GuestListCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
                 GuestAvatar(name: g.name, photoUrl: g.photoUrl, size: 56, zoomable: true)
+                    .overlay { if photoBusy { ProgressView().tint(Theme.cream).frame(width: 56, height: 56).background(.black.opacity(0.35), in: Circle()) } }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(g.name + (g.plusOne ? " (+1)" : "")).font(.system(size: 16, weight: .semibold))
                     Text(status(g)).font(.system(size: 13)).foregroundStyle(Theme.muted)
@@ -82,8 +88,47 @@ struct GuestListCard: View {
                 .buttonStyle(OutlineButton(color: Theme.red))
                 .padding(.top, 2)
             }
+
+            // Verten kan legge inn bilde for andre gjester (sitt eget bytter verten øverst i listen).
+            if store.isHost && !writing && g.id != store.guest?.id {
+                HStack(spacing: 12) {
+                    PhotosPicker(selection: $photoItem, matching: .images) {
+                        Label(photoBusy ? "Laster opp …" : (g.photoUrl == nil ? "Last opp bilde" : "Bytt bilde"),
+                              systemImage: "person.crop.circle.badge.plus")
+                            .font(.system(size: 15, weight: .semibold))
+                            .softButtonFace(color: Theme.red)
+                    }
+                    .disabled(photoBusy)
+                    if g.photoUrl != nil {
+                        Button("Fjern bilde") {
+                            photoBusy = true
+                            Task { await store.removePhoto(for: g); photoBusy = false }
+                        }
+                        .font(.system(size: 14)).foregroundStyle(Theme.muted)
+                        .disabled(photoBusy)
+                    }
+                }
+                if let photoError {
+                    Text(photoError).font(.system(size: 13)).foregroundStyle(Theme.red).fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
         .card()
+        .onChange(of: photoItem) {
+            guard let photoItem else { return }
+            photoBusy = true
+            photoError = nil
+            Task {
+                do {
+                    let picked = try await MediaLoader.loadProfilePhoto(photoItem)
+                    if !(await store.setPhoto(picked, for: guest)) { photoError = store.error; store.error = nil }
+                } catch {
+                    photoError = error.localizedDescription
+                }
+                self.photoItem = nil
+                photoBusy = false
+            }
+        }
     }
 
     private func status(_ g: Guest) -> String {

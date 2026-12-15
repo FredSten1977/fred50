@@ -428,6 +428,22 @@ final class Store: ObservableObject {
         if ok { await refreshAfterPhotoChange() }
     }
 
+    /// Verten laster opp et profilbilde for en gjest som ikke har gjort det selv.
+    func setPhoto(_ media: PickedMedia, for g: Guest) async -> Bool {
+        let ok = await run {
+            let key = try await api.upload(media).key
+            _ = try await api.request("POST", "/guests/\(g.id)/photo", body: ["media_key": key], as: GuestResponse.self)
+        }
+        if ok { await refreshAfterPhotoChange() }
+        return ok
+    }
+
+    /// Verten fjerner profilbildet til en gjest.
+    func removePhoto(for g: Guest) async {
+        let ok = await run { _ = try await api.request("DELETE", "/guests/\(g.id)/photo", as: GuestResponse.self) }
+        if ok { await refreshAfterPhotoChange() }
+    }
+
     /// Bildet vises i gjestelisten og ved navnet i Wall, så de lastes på nytt.
     private func refreshAfterPhotoChange() async {
         await loadGuestList()
