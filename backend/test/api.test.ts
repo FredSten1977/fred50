@@ -653,4 +653,39 @@ describe("profilbilde", () => {
     await app.call("POST", "/me/photo", { token: kari, body: { media_key: mine.json.key } });
     expect((await app.call("POST", "/me/photo", { token: ola, body: { media_key: mine.json.key } })).status).toBe(400);
   });
+
+  it("verten kan sette og fjerne profilbildet for en gjest", async () => {
+    const host = await app.login(HOST);
+    const kari = await app.login(KARI);
+    const karisId = (await app.call("GET", "/me", { token: kari })).json.guest.id;
+    const first = await upload(host);
+    const r = await app.call("POST", `/guests/${karisId}/photo`, { token: host, body: { media_key: first.json.key } });
+    expect(r.status).toBe(200);
+    expect(r.json.guest.photo_url).toBe(`/media/${first.json.key}`);
+    expect((await app.call("GET", "/me", { token: kari })).json.guest.photo_url).toBe(`/media/${first.json.key}`);
+
+    // Nytt bilde fra verten erstatter det gamle, som slettes.
+    const second = await upload(host);
+    await app.call("POST", `/guests/${karisId}/photo`, { token: host, body: { media_key: second.json.key } });
+    expect(app.media.objects.has(first.json.key)).toBe(false);
+
+    const del = await app.call("DELETE", `/guests/${karisId}/photo`, { token: host });
+    expect(del.json.guest.photo_url).toBeNull();
+    expect(app.media.objects.has(second.json.key)).toBe(false);
+  });
+
+  it("bare verten kan sette andres profilbilde", async () => {
+    const host = await app.login(HOST);
+    const kari = await app.login(KARI);
+    const ola = await app.login(OLA);
+    const olasId = (await app.call("GET", "/me", { token: ola })).json.guest.id;
+    const img = await upload(kari);
+    expect((await app.call("POST", `/guests/${olasId}/photo`, { token: kari, body: { media_key: img.json.key } })).status).toBe(403);
+    expect((await app.call("DELETE", `/guests/${olasId}/photo`, { token: kari })).status).toBe(403);
+    expect((await app.call("POST", `/guests/${olasId}/photo`, { body: { media_key: img.json.key } })).status).toBe(401);
+    const hostImg = await upload(host);
+    expect((await app.call("POST", "/guests/9999/photo", { token: host, body: { media_key: hostImg.json.key } })).status).toBe(404);
+    const video = await upload(host, "video/mp4");
+    expect((await app.call("POST", `/guests/${olasId}/photo`, { token: host, body: { media_key: video.json.key } })).status).toBe(400);
+  });
 });

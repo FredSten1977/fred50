@@ -4,7 +4,7 @@ import { hostIds, sendPush } from "./push";
 import { reconcileIfDue, syncPlaylists } from "./playlists";
 import { mediaRef } from "./social";
 import { getTrack } from "./spotify";
-import { type GuestRow, type Route, HttpError, body, newToken, now, publicGuest, rateLimit, requireHost, requireMe, text } from "./util";
+import { type Ctx, type GuestRow, type Route, HttpError, body, newToken, now, publicGuest, rateLimit, requireHost, requireMe, text } from "./util";
 
 export const LISTS = ["early", "late", "dj"] as const;
 export const LIST_NAMES: Record<string, string> = { early: "Early liste", late: "Sen liste", dj: "DJ set" };
@@ -55,31 +55,27 @@ export const partyRoutes: Route[] = [
     async (ctx) => {
       const me = requireMe(ctx);
       const b = await body<{ media_key?: string }>(ctx.req);
-      const media = await mediaRef(ctx, b.media_key);
-      if (!media) throw new HttpError(400, "Velg et bilde");
-      if (media.kind !== "image") throw new HttpError(400, "Profilbildet må være et bilde, ikke video");
-      if (media.key === me.photo_key) return { guest: publicGuest(me) };
-      // Samme fil kan ikke være både profilbilde og innlegg/minne (den slettes sammen med dem).
-      const used = await ctx.env.DB.prepare(
-        `SELECT 1 FROM posts WHERE media_key = ? UNION ALL SELECT 1 FROM memories WHERE media_key = ?
-         UNION ALL SELECT 1 FROM guests WHERE photo_key = ? LIMIT 1`,
-      )
-        .bind(media.key, media.key, media.key)
-        .first();
-      if (used) throw new HttpError(400, "Bildet er allerede i bruk. Last det opp på nytt.");
-      const g = await ctx.env.DB.prepare("UPDATE guests SET photo_key = ? WHERE id = ? RETURNING *").bind(media.key, me.id).first<GuestRow>();
-      if (me.photo_key) await ctx.env.MEDIA.delete(me.photo_key);
-      return { guest: publicGuest(g!) };
+      return { guest: publicGuest(await setPhoto(ctx, me, b.media_key)) };
+    },
+  ],
+  ["DELETE", "/me/photo", async (ctx) => ({ guest: publicGuest(await clearPhoto(ctx, requireMe(ctx))) })],
+  // Verten kan sette eller fjerne profilbildet for en gjest som ikke har gjort det selv.
+  [
+    "POST",
+    "/guests/:id/photo",
+    async (ctx) => {
+      requireHost(ctx);
+      const g = await guestById(ctx, ctx.params.id);
+      const b = await body<{ media_key?: string }>(ctx.req);
+      return { guest: publicGuest(await setPhoto(ctx, g, b.media_key), true) };
     },
   ],
   [
     "DELETE",
-    "/me/photo",
+    "/guests/:id/photo",
     async (ctx) => {
-      const me = requireMe(ctx);
-      const g = await ctx.env.DB.prepare("UPDATE guests SET photo_key = NULL WHERE id = ? RETURNING *").bind(me.id).first<GuestRow>();
-      if (me.photo_key) await ctx.env.MEDIA.delete(me.photo_key);
-      return { guest: publicGuest(g!) };
+      requireHost(ctx);
+      return { guest: publicGuest(await clearPhoto(ctx, await guestById(ctx, ctx.params.id)), true) };
     },
   ],
   [
@@ -333,3 +329,34 @@ export const partyRoutes: Route[] = [
     },
   ],
 ];
+
+async function guestById(ctx: Ctx, id: string | undefined): Promise<GuestRow> {
+  const g = await ctx.env.DB.prepare("SELECT * FROM guests WHERE id = ?").bind(Number(id)).first<GuestRow>();
+  if (!g) throw new HttpError(404, "Fant ikke gjesten");
+  return g;
+}
+
+/** Setter et bilde lastet opp med POST /media som gjestens profilbilde, og sletter det gamle fra R2. */
+async function setPhoto(ctx: Ctx, guest: GuestRow, mediaKey: unknown): Promise<GuestRow> {
+  const media = await mediaRef(ctx, mediaKey);
+  if (!media) throw new HttpError(400, "Velg et bilde");
+  if (media.kind !== "image") throw new HttpError(400, "Profilbildet må være et bilde, ikke video");
+  if (media.key === guest.photo_key) return guest;
+  // Samme fil kan ikke være både profilbilde og innlegg/minne (den slettes sammen med dem).
+  const used = await ctx.env.DB.prepare(
+    `SELECT 1 FROM posts WHERE media_key = ? UNION ALL SELECT 1 FROM memories WHERE media_key = ?
+     UNION ALL SELECT 1 FROM guests WHERE photo_key = ? LIMIT 1`,
+  )
+    .bind(media.key, media.key, media.key)
+    .first();
+  if (used) throw new HttpError(400, "Bildet er allerede i bruk. Last det opp på nytt.");
+  const g = await ctx.env.DB.prepare("UPDATE guests SET photo_key = ? WHERE id = ? RETURNING *").bind(media.key, guest.id).first<GuestRow>();
+  if (guest.photo_key) await ctx.env.MEDIA.delete(guest.photo_key);
+  return g!;
+}
+
+async function clearPhoto(ctx: Ctx, guest: GuestRow): Promise<GuestRow> {
+  const g = await ctx.env.DB.prepare("UPDATE guests SET photo_key = NULL WHERE id = ? RETURNING *").bind(guest.id).first<GuestRow>();
+  if (guest.photo_key) await ctx.env.MEDIA.delete(guest.photo_key);
+  return g!;
+}
