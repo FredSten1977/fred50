@@ -57,3 +57,10 @@ struct MainTabs: View {
         .onChange(of: store.selectedTab) { hideKeyboard() }
     }
 }
+
+extension AppDelegate {
+    /// Stående overalt, men liggende er lov mens en video vises i fullskjerm.
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        OrientationLock.allowed
+    }
+}
