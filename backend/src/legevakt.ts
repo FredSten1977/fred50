@@ -1,3 +1,4 @@
+import { guestBlodprove } from "./blodprove";
 import { hostIds, sendPush } from "./push";
 import { type Ctx, type Env, type GuestRow, type Route, HttpError, body, now, photoUrl, requireHost, requireMe } from "./util";
 
@@ -49,6 +50,7 @@ async function view(env: Env, me: GuestRow, row: LegevaktRow) {
     open: isOpen(row),
     my_score: list.find((p) => p.id === me.id)?.score ?? null,
     patients: list,
+    blodprove: await guestBlodprove(env, me),
   };
 }
 
