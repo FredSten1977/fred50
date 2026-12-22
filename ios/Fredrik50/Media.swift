@@ -1,4 +1,5 @@
 import AVKit
+import ImageIO
 import Photos
 import PhotosUI
 import SwiftUI
@@ -10,6 +11,8 @@ struct PickedMedia {
     let contentType: String
     let preview: UIImage?
     var duration: Double? = nil
+    /// Når bildet eller videoen ble tatt, lest fra filen før den komprimeres. Til minnefilmen.
+    var takenAt: Date? = nil
     var isVideo: Bool { contentType.hasPrefix("video/") }
 }
 
@@ -63,7 +66,7 @@ enum MediaLoader {
         guard let data = try await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else { throw MediaError.failed }
         let scaled = image.scaled(maxSide: 2048)
         guard let jpeg = scaled.jpegData(compressionQuality: 0.82) else { throw MediaError.failed }
-        return PickedMedia(data: jpeg, contentType: "image/jpeg", preview: scaled)
+        return PickedMedia(data: jpeg, contentType: "image/jpeg", preview: scaled, takenAt: photoDate(data))
     }
 
     /// Videoer fra iPhone er ofte 4K og flere hundre MB. Vi lager en MP4 i 720p, og prøver lavere
@@ -71,6 +74,8 @@ enum MediaLoader {
     static func compressVideo(_ source: URL) async throws -> PickedMedia {
         let asset = AVURLAsset(url: source)
         let duration = try await asset.load(.duration).seconds
+        var takenAt: Date?
+        if let item = try? await asset.load(.creationDate) { takenAt = try? await item.load(.dateValue) }
         guard duration <= maxVideoSeconds + 0.5 else { throw MediaError.videoTooLong(duration) }
 
         let presets = [AVAssetExportPreset1280x720, AVAssetExportPreset960x540, AVAssetExportPresetMediumQuality]
@@ -90,9 +95,28 @@ enum MediaLoader {
             let size = (try? FileManager.default.attributesOfItem(atPath: out.path)[.size] as? Int) ?? .max
             guard size <= maxVideoBytes else { continue }
             let data = try Data(contentsOf: out)
-            return PickedMedia(data: data, contentType: "video/mp4", preview: await thumbnail(asset), duration: duration)
+            return PickedMedia(data: data, contentType: "video/mp4", preview: await thumbnail(asset), duration: duration, takenAt: takenAt)
         }
         throw MediaError.videoTooBig
+    }
+
+    /// Opptakstiden i bildets EXIF (DateTimeOriginal, med tidssone hvis den finnes).
+    /// Uten tidssone tolkes den som telefonens egen.
+    static func photoDate(_ data: Data) -> Date? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any],
+              let original = exif[kCGImagePropertyExifDateTimeOriginal] as? String
+        else { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        if let offset = exif[kCGImagePropertyExifOffsetTimeOriginal] as? String {
+            f.dateFormat = "yyyy:MM:dd HH:mm:ssxxx"
+            if let d = f.date(from: original + offset) { return d }
+        }
+        f.dateFormat = "yyyy:MM:dd HH:mm:ss"
+        f.timeZone = .current
+        return f.date(from: original)
     }
 
     private static func thumbnail(_ asset: AVAsset) async -> UIImage? {
