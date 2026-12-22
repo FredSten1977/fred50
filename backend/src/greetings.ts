@@ -33,16 +33,17 @@ async function withMedia(ctx: Ctx, g: GreetingRow | null) {
 }
 
 /**
- * Sletter filene fra R2, men bare de som ikke brukes noe annet sted (Wall, Minner, profilbilder
- * eller en annen hilsen). En gjest kan ellers legge ved en annens fil og slette den.
+ * Sletter filene fra R2, men bare de som ikke brukes noe annet sted (Wall, Minner, profilbilder,
+ * skademeldinger eller en annen hilsen). En gjest kan ellers legge ved en annens fil og slette den.
  */
-async function deleteUnused(ctx: Ctx, keys: string[]) {
+export async function deleteUnused(ctx: Ctx, keys: string[]) {
   for (const key of keys) {
     const used = await ctx.env.DB.prepare(
       `SELECT EXISTS (SELECT 1 FROM greeting_media WHERE media_key = ?1)
            OR EXISTS (SELECT 1 FROM posts WHERE media_key = ?1)
            OR EXISTS (SELECT 1 FROM memories WHERE media_key = ?1)
-           OR EXISTS (SELECT 1 FROM guests WHERE photo_key = ?1) AS used`,
+           OR EXISTS (SELECT 1 FROM guests WHERE photo_key = ?1)
+           OR EXISTS (SELECT 1 FROM golf_injuries WHERE media_key = ?1) AS used`,
     )
       .bind(key)
       .first<{ used: number }>();

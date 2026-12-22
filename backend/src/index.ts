@@ -1,5 +1,8 @@
+import { blodproveRoutes } from "./blodprove";
 import { golfRoutes } from "./golf";
+import { golfDischargeRoutes } from "./golf_discharge";
 import { greetingRoutes } from "./greetings";
+import { legevaktRoutes, openLegevakt } from "./legevakt";
 import { partyRoutes } from "./party";
 import { pushRoutes } from "./push";
 import { serveMedia, socialRoutes } from "./social";
@@ -16,6 +19,9 @@ const routes: Route[] = [
   ...pushRoutes,
   ...greetingRoutes,
   ...golfRoutes,
+  ...legevaktRoutes,
+  ...blodproveRoutes,
+  ...golfDischargeRoutes,
 ];
 
 const compiled = routes.map(([method, path, handler]) => {
@@ -25,6 +31,11 @@ const compiled = routes.map(([method, path, handler]) => {
 });
 
 export default {
+  /** Cron (wrangler.toml): sender «Legevakten er åpen» søndag morgen, én gang. */
+  async scheduled(_event: ScheduledController, env: Env, exec: ExecutionContext): Promise<void> {
+    exec.waitUntil(openLegevakt(env));
+  },
+
   async fetch(req: Request, env: Env, exec?: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
     if (req.method === "OPTIONS") {
