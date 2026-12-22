@@ -736,12 +736,51 @@ describe("golf-repair (hemmelig)", () => {
     expect(yes.json.golf.players.map((p: { name: string }) => p.name)).toEqual(["Ola Hansen"]);
     expect(yes.json.golf.course).toBeUndefined();
     expect((await app.call("POST", "/golf/respond", { token: ola, body: { answer: "decline" } })).status).toBe(409);
-    // Bane og buss vises først når verten slår det på.
-    await app.call("POST", "/golf/admin/info", { token: host, body: { course: "Hemmelig bane", reveal_details: true } });
-    expect((await app.call("GET", "/golf", { token: ola })).json.golf.course).toBe("Hemmelig bane");
+    // Buss og program vises når verten slår det på. Banen avsløres for seg, på bussen.
+    await app.call("POST", "/golf/admin/info", { token: host, body: { course: "Hemmelig bane", bus_text: "Buss kl. 12", reveal_details: true } });
+    const shown = (await app.call("GET", "/golf", { token: ola })).json.golf;
+    expect(shown.bus_text).toBe("Buss kl. 12");
+    expect(shown.course).toBeUndefined();
     // Verten kan melde ham av.
     await app.call("DELETE", `/golf/admin/invitees/${ids(app)[OLA]}`, { token: host });
     expect((await app.call("GET", "/golf", { token: ola })).status).toBe(404);
+  });
+
+  it("pasientjournalen: verten skriver, bare de som har sagt ja ser den", async () => {
+    const host = await app.login(HOST);
+    const ola = await app.login(OLA);
+    const kari = await app.login(KARI);
+    const olaId = ids(app)[OLA];
+    // Ikke valgt ennå: ingen journal.
+    expect((await app.call("POST", `/golf/admin/journal/${olaId}`, { token: host, body: { diagnosis: "x" } })).status).toBe(404);
+    await app.call("POST", "/golf/admin/invitees", { token: host, body: { guest_ids: [olaId, ids(app)[KARI]] } });
+    expect((await app.call("POST", `/golf/admin/journal/${olaId}`, { token: kari, body: { diagnosis: "x" } })).status).toBe(403);
+    const saved = await app.call("POST", `/golf/admin/journal/${olaId}`, {
+      token: host,
+      body: { diagnosis: "Kronisk slice", prognosis: "Dårlig", treatment: "" },
+    });
+    expect(saved.json.invites.find((i: { guest_id: number }) => i.guest_id === olaId).journal).toEqual({
+      diagnosis: "Kronisk slice",
+      prognosis: "Dårlig",
+      treatment: "",
+    });
+    expect((await app.call("POST", `/golf/admin/journal/${olaId}`, { token: host, body: { diagnosis: "x".repeat(301) } })).status).toBe(400);
+    await app.call("POST", "/golf/admin/send", { token: host });
+    // Invitert, men ikke svart: ser ikke journaler.
+    expect((await app.call("GET", "/golf", { token: ola })).json.golf.players).toBeUndefined();
+    const yes = await app.call("POST", "/golf/respond", { token: ola, body: { answer: "accept", binding_confirmed: true } });
+    expect(yes.json.golf.players[0].journal).toMatchObject({ diagnosis: "Kronisk slice", prognosis: "Dårlig" });
+    // Kari har ikke svart: ingen tilgang.
+    expect((await app.call("GET", "/golf", { token: kari })).json.golf.players).toBeUndefined();
+    await app.call("POST", "/golf/respond", { token: kari, body: { answer: "accept", binding_confirmed: true } });
+    const both = (await app.call("GET", "/golf", { token: kari })).json.golf.players;
+    const byName = Object.fromEntries(both.map((p: { name: string; journal: unknown }) => [p.name, p.journal]));
+    expect(byName["Ola Hansen"]).not.toBeNull();
+    expect(byName["Kari Nordmann"]).toBeNull();
+    // Journalen blir stående om verten fjerner og velger gjesten på nytt.
+    await app.call("DELETE", `/golf/admin/invitees/${olaId}`, { token: host });
+    const again = await app.call("POST", "/golf/admin/invitees", { token: host, body: { guest_ids: [olaId] } });
+    expect(again.json.invites.find((i: { guest_id: number }) => i.guest_id === olaId).journal.diagnosis).toBe("Kronisk slice");
   });
 
   it("nei skjuler alt, og verten kan invitere en ny", async () => {
@@ -780,5 +819,193 @@ describe("golf-repair (hemmelig)", () => {
     expect((await app.call("POST", "/golf/admin/info", { token: host, body: { meet_text: " " } })).status).toBe(400);
     const r = await app.call("POST", "/golf/admin/info", { token: host, body: { deadline: "Svar innen 1. mars", greenfee: "ca. 800 kr" } });
     expect(r.json.info).toMatchObject({ deadline: "Svar innen 1. mars", greenfee: "ca. 800 kr", reveal_details: false, title: "Golf-repair" });
+  });
+
+  /** Ola og Kari har sagt ja. */
+  const twoPlayers = async (host: string) => {
+    const ola = await app.login(OLA);
+    const kari = await app.login(KARI);
+    await app.call("POST", "/golf/admin/invitees", { token: host, body: { guest_ids: [ids(app)[OLA], ids(app)[KARI]] } });
+    await app.call("POST", "/golf/admin/send", { token: host });
+    for (const t of [ola, kari]) await app.call("POST", "/golf/respond", { token: t, body: { answer: "accept", binding_confirmed: true } });
+    return { ola, kari };
+  };
+
+  it("lagene: Fredrik setter dem, og de er skjult til han kunngjør dem", async () => {
+    const host = await app.login(HOST);
+    const { ola, kari } = await twoPlayers(host);
+    const [olaId, kariId, hostId] = [ids(app)[OLA], ids(app)[KARI], ids(app)[HOST]];
+    // Bare verten kan sette lag, og bare de som har sagt ja (og verten) kan stå på et.
+    expect((await app.call("POST", "/golf/admin/teams", { token: ola, body: { teams: [] } })).status).toBe(403);
+    expect((await app.call("POST", "/golf/admin/announce", { token: ola, body: { what: "teams" } })).status).toBe(403);
+    expect((await app.call("POST", "/golf/admin/announce", { token: host, body: { what: "teams" } })).status).toBe(400);
+    const extra = extraGuests(1)[0];
+    expect((await app.call("POST", "/golf/admin/teams", { token: host, body: { teams: [{ id: 1, name: "A", guest_ids: [extra.id] }] } })).status).toBe(400);
+    expect((await app.call("POST", "/golf/admin/teams", { token: host, body: { teams: [{ id: 1, guest_ids: [olaId] }, { id: 2, guest_ids: [olaId] }] } })).status).toBe(400);
+    expect((await app.call("POST", "/golf/admin/teams", { token: host, body: { teams: [{ id: 9, guest_ids: [] }] } })).status).toBe(400);
+    const set = await app.call("POST", "/golf/admin/teams", {
+      token: host,
+      body: { teams: [{ id: 1, name: "Slicerne", guest_ids: [olaId, hostId] }, { id: 2, name: "Hookerne", guest_ids: [kariId] }] },
+    });
+    expect(set.status).toBe(200);
+    expect(set.json.teams.map((t: { id: number; players: { id: number }[] }) => [t.id, t.players.map((p) => p.id).sort()])).toEqual([
+      [1, [hostId, olaId].sort()],
+      [2, [kariId]],
+    ]);
+    // Ikke kunngjort: serveren sender ingenting om lagene.
+    const before = (await app.call("GET", "/golf", { token: ola })).json.golf;
+    expect(before.teams).toBeUndefined();
+    expect(before.my_team_id).toBeUndefined();
+    expect(before.teams_announced).toBe(false);
+    const ann = await app.call("POST", "/golf/admin/announce", { token: host, body: { what: "teams" } });
+    expect(ann.json.info.teams_announced).toBe(true);
+    const after = (await app.call("GET", "/golf", { token: kari })).json.golf;
+    expect(after.teams_announced).toBe(true);
+    expect(after.my_team_id).toBe(2);
+    expect(after.teams.map((t: { name: string }) => t.name)).toEqual(["Slicerne", "Hookerne"]);
+    // Lag-id er stabil når Fredrik flytter folk og endrer navn.
+    await app.call("POST", "/golf/admin/teams", { token: host, body: { teams: [{ id: 2, name: "Nye", guest_ids: [kariId, olaId] }] } });
+    const moved = (await app.call("GET", "/golf", { token: ola })).json.golf;
+    expect(moved.my_team_id).toBe(2);
+    expect(moved.teams).toHaveLength(1);
+    // Kan skjules igjen etter en test.
+    await app.call("POST", "/golf/admin/announce", { token: host, body: { what: "teams", on: false } });
+    expect((await app.call("GET", "/golf", { token: ola })).json.golf.teams).toBeUndefined();
+    // Melder verten av en spiller, forsvinner han fra laget.
+    await app.call("DELETE", `/golf/admin/invitees/${olaId}`, { token: host });
+    const admin = (await app.call("GET", "/golf/admin", { token: host })).json;
+    expect(admin.teams[0].players.map((p: { id: number }) => p.id)).toEqual([kariId]);
+  });
+
+  it("banen avsløres for seg når Fredrik utløser det", async () => {
+    const host = await app.login(HOST);
+    const { ola } = await twoPlayers(host);
+    expect((await app.call("POST", "/golf/admin/announce", { token: host, body: { what: "course" } })).status).toBe(400);
+    await app.call("POST", "/golf/admin/info", { token: host, body: { course: "Hemmelig bane" } });
+    const hidden = (await app.call("GET", "/golf", { token: ola })).json.golf;
+    expect(hidden.course).toBeUndefined();
+    expect(hidden.course_revealed).toBe(false);
+    const r = await app.call("POST", "/golf/admin/announce", { token: host, body: { what: "course" } });
+    expect(r.json.info).toMatchObject({ course_revealed: true, teams_announced: false });
+    const shown = (await app.call("GET", "/golf", { token: ola })).json.golf;
+    expect(shown).toMatchObject({ course: "Hemmelig bane", course_revealed: true });
+    expect(shown.teams).toBeUndefined();
+    // Gjester som ikke er med ser fortsatt ingenting.
+    const extra = extraGuests(1)[0];
+    expect((await app.call("GET", "/golf", { token: await app.login(extra.code) })).status).toBe(404);
+  });
+});
+
+describe("golf-repair: friskmelding etterpå", () => {
+  const idOf = (code: string) => (app.sql.prepare("SELECT id FROM guests WHERE code = ?").get(code) as { id: number }).id;
+  const upload = (token: string, contentType = "image/jpeg") =>
+    app.call("POST", "/media", { token, raw: new Uint8Array([1, 2, 3]), contentType });
+  /** Ola har sagt ja, Kari er invitert men har ikke svart. Ola og verten står på lag 1. */
+  async function setup() {
+    const host = await app.login(HOST);
+    const ola = await app.login(OLA);
+    const kari = await app.login(KARI);
+    await app.call("POST", "/golf/admin/invitees", { token: host, body: { guest_ids: [idOf(OLA), idOf(KARI)] } });
+    await app.call("POST", "/golf/admin/send", { token: host });
+    await app.call("POST", "/golf/respond", { token: ola, body: { answer: "accept", binding_confirmed: true } });
+    app.sql.exec(`INSERT INTO golf_teams (id, name, updated_at) VALUES (1, 'Slicerne', 'x'), (2, '', 'x')`);
+    app.sql.exec(`INSERT INTO golf_team_members (guest_id, team_id, updated_at) VALUES (${idOf(OLA)}, 1, 'x'), (${idOf(HOST)}, 1, 'x')`);
+    return { host, ola, kari };
+  }
+
+  it("bare verten kan skrive, og bare for de som er med", async () => {
+    const { host, ola } = await setup();
+    expect((await app.call("GET", "/golf/admin/discharges", { token: ola })).status).toBe(403);
+    expect((await app.call("POST", `/golf/admin/discharges/${idOf(OLA)}`, { token: ola, body: { title: "x" } })).status).toBe(403);
+    // Kari har ikke sagt ja: ingen friskmelding.
+    expect((await app.call("POST", `/golf/admin/discharges/${idOf(KARI)}`, { token: host, body: { title: "x" } })).status).toBe(404);
+    expect((await app.call("POST", `/golf/admin/discharges/${idOf(OLA)}`, { token: host, body: { title: "x".repeat(81) } })).status).toBe(400);
+    const r = await app.call("POST", `/golf/admin/discharges/${idOf(OLA)}`, { token: host, body: { title: "Dagens mirakel", note: "Traff fairway én gang." } });
+    expect(r.json.sent_at).toBeNull();
+    // Verten står på lag 1 og kan også få friskmelding.
+    expect(r.json.discharges.map((d: { name: string }) => d.name)).toEqual(["Fredrik", "Ola Hansen"]);
+    const olaD = r.json.discharges.find((d: { guest_id: number }) => d.guest_id === idOf(OLA));
+    expect(olaD).toMatchObject({ title: "Dagens mirakel", note: "Traff fairway én gang.", team: { id: 1, name: "Slicerne", photo_url: null } });
+    expect(r.json.teams).toEqual([
+      { id: 1, name: "Slicerne", photo_url: null },
+      { id: 2, name: "Lag 2", photo_url: null },
+    ]);
+  });
+
+  it("ingen ser friskmeldingen før verten sender, og gjester utenfor golf ser aldri noe", async () => {
+    const { host, ola, kari } = await setup();
+    await app.call("POST", `/golf/admin/discharges/${idOf(OLA)}`, { token: host, body: { title: "Bør ikke behandles igjen" } });
+    const img = await upload(host);
+    const photo = await app.call("POST", "/golf/admin/team-photo/1", { token: host, body: { media_key: img.json.key } });
+    expect(photo.json.teams[0].photo_url).toBe(`/media/${img.json.key}`);
+    expect((await app.call("GET", "/golf", { token: ola })).json.golf.discharges).toBeUndefined();
+    // Prøve til verten: fortsatt skjult for deltakerne.
+    const test = await app.call("POST", "/golf/admin/discharges-send", { token: host, body: { test: true } });
+    expect(test.json).toMatchObject({ test: true, sent: 0, sent_at: null });
+    expect((await app.call("GET", "/golf", { token: ola })).json.golf.discharges).toBeUndefined();
+
+    const sent = await app.call("POST", "/golf/admin/discharges-send", { token: host, body: {} });
+    expect(sent.json.sent).toBe(1);
+    expect(sent.json.sent_at).not.toBeNull();
+    expect((await app.call("POST", "/golf/admin/discharges-send", { token: host, body: {} })).status).toBe(409);
+    const g = (await app.call("GET", "/golf", { token: ola })).json.golf;
+    // Bare friskmeldinger med tittel vises (verten har ingen).
+    expect(g.discharges).toEqual([
+      {
+        guest_id: idOf(OLA),
+        name: "Ola Hansen",
+        photo_url: null,
+        title: "Bør ikke behandles igjen",
+        note: "",
+        team: { id: 1, name: "Slicerne", photo_url: `/media/${img.json.key}` },
+      },
+    ]);
+    // Kari har ikke sagt ja: ingen discharges. Gjester utenfor golf får 404.
+    expect((await app.call("GET", "/golf", { token: kari })).json.golf.discharges).toBeUndefined();
+    await app.call("DELETE", `/golf/admin/invitees/${idOf(KARI)}`, { token: host });
+    expect((await app.call("GET", "/golf", { token: kari })).status).toBe(404);
+    // Verten kan trekke dem tilbake.
+    await app.call("DELETE", "/golf/admin/discharges-send", { token: host });
+    expect((await app.call("GET", "/golf", { token: ola })).json.golf.discharges).toBeUndefined();
+  });
+
+  it("varsel bare til deltakere med friskmelding, og prøven bare til verten", async () => {
+    const { generateKeyPairSync } = await import("node:crypto");
+    const pem = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+    app = createApp({ APNS_KEY: pem, APNS_KEY_ID: "K", APNS_TEAM_ID: "T", APNS_TOPIC: "no.test" });
+    seedGuests(app);
+    const sent: { url: string; body: string }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => (sent.push({ url, body: String(init.body) }), new Response(""))));
+    const { host, ola, kari } = await setup();
+    await app.call("POST", "/devices", { token: host, body: { token: "aa".repeat(32), environment: "production" } });
+    await app.call("POST", "/devices", { token: ola, body: { token: "bb".repeat(32), environment: "production" } });
+    await app.call("POST", "/devices", { token: kari, body: { token: "cc".repeat(32), environment: "production" } });
+    expect((await app.call("POST", "/golf/admin/discharges-send", { token: host, body: {} })).status).toBe(400);
+    await app.call("POST", `/golf/admin/discharges/${idOf(OLA)}`, { token: host, body: { title: "Dagens mirakel" } });
+    await app.call("POST", `/golf/admin/discharges/${idOf(HOST)}`, { token: host, body: { title: "Overlege" } });
+    sent.length = 0;
+    await app.call("POST", "/golf/admin/discharges-send", { token: host, body: { test: true } });
+    expect(sent.map((s) => s.url)).toEqual([`https://api.push.apple.com/3/device/${"aa".repeat(32)}`]);
+    sent.length = 0;
+    await app.call("POST", "/golf/admin/discharges-send", { token: host, body: {} });
+    expect(sent.map((s) => s.url)).toEqual([`https://api.push.apple.com/3/device/${"bb".repeat(32)}`]);
+    expect(JSON.parse(sent[0].body)).toMatchObject({ aps: { alert: { title: "Du er friskmeldt 🩺", body: "Åpne appen." } }, tab: "golf" });
+  });
+
+  it("lagbildet må være et bilde, og det gamle slettes når det byttes", async () => {
+    const { host, ola } = await setup();
+    const video = await upload(host, "video/mp4");
+    expect((await app.call("POST", "/golf/admin/team-photo/1", { token: host, body: { media_key: video.json.key } })).status).toBe(400);
+    expect((await app.call("POST", "/golf/admin/team-photo/9", { token: host, body: { media_key: video.json.key } })).status).toBe(404);
+    const a = await upload(host);
+    expect((await app.call("POST", "/golf/admin/team-photo/1", { token: ola, body: { media_key: a.json.key } })).status).toBe(403);
+    await app.call("POST", "/golf/admin/team-photo/1", { token: host, body: { media_key: a.json.key } });
+    expect((await app.call("POST", "/golf/admin/team-photo/2", { token: host, body: { media_key: a.json.key } })).status).toBe(400);
+    const b = await upload(host);
+    await app.call("POST", "/golf/admin/team-photo/1", { token: host, body: { media_key: b.json.key } });
+    expect((await app.call("GET", `/media/${a.json.key}`)).status).toBe(404);
+    const del = await app.call("DELETE", "/golf/admin/team-photo/1", { token: host });
+    expect(del.json.teams[0].photo_url).toBeNull();
+    expect((await app.call("GET", `/media/${b.json.key}`)).status).toBe(404);
   });
 });
