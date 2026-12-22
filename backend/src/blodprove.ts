@@ -10,6 +10,11 @@ import { type Ctx, type Env, type GuestRow, type Route, HttpError, body, now, ph
  * 3. Verten viser resultatene. Da får alle fasiten: gjetning mot måling, hvem som gjettet
  *    nærmest, og «resepten» til de tre med høyest måling (en fordel i konkurransen).
  *
+ * Tippingen: mens gjetningen er åpen, tipper hver deltaker hvem andre som får høyest måling.
+ * Tipset låses når verten taster inn den første målingen. Riktig vinner gir 2 mulligans,
+ * riktig andreplass 1. Likt resultat: alle som deler høyeste måling, regnes som vinnere, og
+ * andreplass er den nest høyeste målingen. Ingen ser andres tips før resultatene vises.
+ *
  * Hemmelighold styres her, ikke i appen: før gjetningen er åpnet, har svaret til en pasient
  * ingen felt om promille eller måling, og resepten og målingene kommer ikke med før
  * resultatene vises. Slik vet ingen at det blir blåsing, og ingen drikker for å vinne.
@@ -51,6 +56,7 @@ type SampleRow = {
   answered_at: string | null;
   measured: number | null;
   measured_at: string | null;
+  bet_on: number | null;
 };
 type StateRow = { guess_open_at: string | null; revealed_at: string | null; prize_1: string; prize_2: string; prize_3: string };
 
@@ -65,7 +71,7 @@ async function state(env: Env): Promise<StateRow> {
 async function samples(env: Env): Promise<SampleRow[]> {
   const r = await env.DB.prepare(
     `SELECT g.id AS guest_id, g.name, g.photo_key, c.score, b.guess, b.sleep_hours, b.headache, b.way_home,
-            b.last_drink, b.answered_at, b.measured, b.measured_at
+            b.last_drink, b.answered_at, b.measured, b.measured_at, b.bet_on
      FROM guests g
      LEFT JOIN golf_invites i ON i.guest_id = g.id
      LEFT JOIN golf_condition c ON c.guest_id = g.id
@@ -194,6 +200,69 @@ function results(rows: SampleRow[], st: StateRow): Result[] {
   return out.sort((a, b) => (a.miss ?? 99) - (b.miss ?? 99) || a.name.localeCompare(b.name, "nb"));
 }
 
+/** Mulligans for tipping: riktig vinner og riktig andreplass. */
+export const BET_PRIZES = [2, 1] as const;
+
+type BetResult = {
+  id: number;
+  name: string;
+  photo_url: string | null;
+  bet_on_id: number;
+  bet_on_name: string;
+  /** Plassen til den man tippet på (1 = høyest måling), eller null om ikke målt. */
+  bet_on_place: number | null;
+  mulligans: number;
+};
+
+type MulliganTotal = { id: number; name: string; photo_url: string | null; prescription: number; bet: number; total: number };
+
+/**
+ * Plass etter måling. Likt teller som samme plass, og neste ulike måling får neste plass
+ * (0,9, 0,9 og 0,7 gir plass 1, 1 og 2).
+ */
+function places(rows: SampleRow[]): Map<number, number> {
+  const levels = [...new Set(rows.filter((r) => r.measured !== null).map((r) => r.measured!))].sort((a, b) => b - a);
+  return new Map(rows.filter((r) => r.measured !== null).map((r) => [r.guest_id, levels.indexOf(r.measured!) + 1]));
+}
+
+/** Tallet i en resept som «3 mulligans». 0 om resepten er noe annet. */
+const mulligansIn = (prize: string | null) => Number(prize?.match(/(\d+)\s*mulligan/i)?.[1] ?? 0);
+
+function betResults(rows: SampleRow[]): BetResult[] {
+  const byId = new Map(rows.map((r) => [r.guest_id, r]));
+  const place = places(rows);
+  return rows
+    .filter((r) => r.bet_on !== null && byId.has(r.bet_on))
+    .map((r) => {
+      const p = place.get(r.bet_on!) ?? null;
+      return {
+        id: r.guest_id,
+        name: r.name,
+        photo_url: photoUrl(r.photo_key),
+        bet_on_id: r.bet_on!,
+        bet_on_name: byId.get(r.bet_on!)!.name,
+        bet_on_place: p,
+        mulligans: p !== null && p <= BET_PRIZES.length ? BET_PRIZES[p - 1] : 0,
+      };
+    })
+    .sort((a, b) => b.mulligans - a.mulligans || a.name.localeCompare(b.name, "nb"));
+}
+
+/** Samlet antall mulligans per person: resepten pluss tippingen. Bare de som har fått noe. */
+function mulliganTotals(rows: SampleRow[], res: Result[], bets: BetResult[]): MulliganTotal[] {
+  return rows
+    .map((r) => {
+      const prescription = mulligansIn(res.find((x) => x.id === r.guest_id)?.prescription ?? null);
+      const bet = bets.find((b) => b.id === r.guest_id)?.mulligans ?? 0;
+      return { id: r.guest_id, name: r.name, photo_url: photoUrl(r.photo_key), prescription, bet, total: prescription + bet };
+    })
+    .filter((m) => m.total > 0)
+    .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, "nb"));
+}
+
+/** Tippingen er åpen mens gjetningen er åpen, til den første målingen er tastet inn. */
+const betLocked = (rows: SampleRow[], st: StateRow) => !!st.revealed_at || rows.some((r) => r.measured !== null);
+
 function final(r: SampleRow, rank: number, closest: boolean): Diagnosis {
   if (rank === 0) return { title: "Laboratoriets rekordholder", text: "Prøven er sendt til videre analyse. Pasienten får resept på fordel i dagens konkurranse." };
   if (rank > 0) return { title: "Resept utskrevet", text: "Pasienten havnet på pallen hos laboratoriet og får en fordel i dagens konkurranse." };
@@ -235,13 +304,27 @@ export async function guestBlodprove(env: Env, me: GuestRow) {
   const res = revealed ? results(rows, st) : null;
   const mine = rows.find((r) => r.guest_id === me.id && (r.answered_at || r.guess !== null));
   const measured = (mine?.measured ?? null) !== null;
+  const meRow = rows.find((r) => r.guest_id === me.id);
+  const betTarget = meRow?.bet_on != null ? rows.find((r) => r.guest_id === meRow.bet_on) : undefined;
+  const betOpen = !!st.guess_open_at && !betLocked(rows, st);
+  const bets = revealed ? betResults(rows) : [];
   return {
     taken: rows.filter((r) => r.answered_at).length,
     patients: rows.length,
     options: { way_home: WAY_HOME, last_drink: LAST_DRINK },
     mine: mine ? report(mine, res?.find((r) => r.id === me.id) ?? null) : null,
     ...(st.guess_open_at || revealed ? { guess_open: !revealed && !measured } : {}),
-    ...(revealed ? { revealed: true, results: res } : {}),
+    ...(st.guess_open_at || revealed
+      ? {
+          bet: betTarget ? { id: betTarget.guest_id, name: betTarget.name, photo_url: photoUrl(betTarget.photo_key) } : null,
+          bet_open: betOpen,
+          bet_prizes: BET_PRIZES,
+        }
+      : {}),
+    ...(betOpen
+      ? { bet_options: rows.filter((r) => r.guest_id !== me.id).map((r) => ({ id: r.guest_id, name: r.name, photo_url: photoUrl(r.photo_key) })) }
+      : {}),
+    ...(revealed ? { revealed: true, results: res, bets, mulligans: mulliganTotals(rows, res!, bets) } : {}),
   };
 }
 
@@ -249,6 +332,8 @@ export async function guestBlodprove(env: Env, me: GuestRow) {
 export async function hostBlodprove(env: Env) {
   const st = await state(env);
   const rows = await samples(env);
+  const res = results(rows, st);
+  const bets = betResults(rows);
   return {
     guess_open_at: st.guess_open_at,
     revealed_at: st.revealed_at,
@@ -261,8 +346,13 @@ export async function hostBlodprove(env: Env) {
       guess: pm(r.guess),
       measured: pm(r.measured),
       measured_at: r.measured_at,
+      bet_on_id: r.bet_on,
+      bet_on_name: rows.find((x) => x.guest_id === r.bet_on)?.name ?? null,
     })),
-    results: results(rows, st),
+    results: res,
+    bet_locked: betLocked(rows, st),
+    bets,
+    mulligans: mulliganTotals(rows, res, bets),
   };
 }
 
@@ -339,6 +429,35 @@ export const blodproveRoutes: Route[] = [
         `INSERT INTO golf_blodprove (guest_id, guess) VALUES (?1, ?2) ON CONFLICT (guest_id) DO UPDATE SET guess = ?2`,
       )
         .bind(me.id, guess)
+        .run();
+      return { blodprove: await guestBlodprove(env, me) };
+    },
+  ],
+  [
+    "POST",
+    "/golf/blodprove/bet",
+    async (ctx: Ctx) => {
+      // Tipset: hvem andre får høyest måling? Bare mens gjetningen er åpen, og før første måling.
+      // guest_id null fjerner tipset.
+      const me = requireMe(ctx);
+      const env = ctx.env;
+      if (!me.is_host && !(await isAccepted(env, me.id))) throw new HttpError(404, "Fant ikke siden");
+      const st = await state(env);
+      if (!me.is_host && !st.guess_open_at) throw new HttpError(409, "Ikke åpen ennå");
+      const rows = await samples(env);
+      if (betLocked(rows, st)) throw new HttpError(409, "Tippingen er låst. Målingene har startet.");
+      const b = await body<{ guest_id?: unknown }>(ctx.req);
+      const target = b.guest_id ?? null;
+      if (target !== null) {
+        if (typeof target !== "number" || !Number.isInteger(target)) throw new HttpError(400, "Velg en deltaker");
+        if (target === me.id) throw new HttpError(400, "Du kan ikke tippe på deg selv");
+        if (!rows.some((r) => r.guest_id === target)) throw new HttpError(404, "Fant ikke deltakeren");
+      }
+      await env.DB.prepare(
+        `INSERT INTO golf_blodprove (guest_id, bet_on, bet_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT (guest_id) DO UPDATE SET bet_on = ?2, bet_at = ?3`,
+      )
+        .bind(me.id, target, target === null ? null : now())
         .run();
       return { blodprove: await guestBlodprove(env, me) };
     },
