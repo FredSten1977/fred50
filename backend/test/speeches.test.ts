@@ -47,6 +47,15 @@ describe("påmelding", () => {
     expect((await signUp(kari)).status).toBe(409);
   });
 
+  it("en tale som trekkes, havner i minnearkivet (migrering 0024)", async () => {
+    const id = (await signUp(kari, { co_speakers: "og Ola" })).json.mine[0].id;
+    await app.call("DELETE", `/speeches/${id}`, { token: kari });
+    const rows = app.sql.prepare("SELECT source, source_id, event, data FROM memory_archive").all() as { source: string; source_id: number; event: string; data: string }[];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ source: "speeches", source_id: id, event: "deleted" });
+    expect(JSON.parse(rows[0].data)).toMatchObject({ co_speakers: "og Ola", relation: "Barndomsvenn", note: "Trenger mikrofon", status: "pending" });
+  });
+
   it("gjesten kan trekke sin egen, ikke andres", async () => {
     const id = (await signUp(kari)).json.mine[0].id;
     expect((await app.call("DELETE", `/speeches/${id}`, { token: ola })).status).toBe(403);
