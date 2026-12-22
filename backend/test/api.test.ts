@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openLegevakt } from "../src/legevakt";
 import { resetReconcileThrottle } from "../src/playlists";
 import { type TestApp, createApp } from "./helpers/worker";
 
@@ -812,6 +813,96 @@ describe("golf-repair (hemmelig)", () => {
       expect((await app.call("POST", "/golf/respond", { token: t, body: { answer: "accept", binding_confirmed: true } })).status).toBe(200);
     }
     expect((await app.call("GET", "/golf/admin", { token: host })).json.counts.accepted).toBe(16);
+  });
+
+  describe("legevakten søndag morgen", () => {
+    const openNow = () => app.sql.exec("UPDATE golf_legevakt SET opens_at = '2020-01-01T00:00:00Z'");
+    /** Ola og Kari har sagt ja. */
+    async function team() {
+      const host = await app.login(HOST);
+      const ola = await app.login(OLA);
+      const kari = await app.login(KARI);
+      await app.call("POST", "/golf/admin/invitees", { token: host, body: { guest_ids: [ids(app)[OLA], ids(app)[KARI]] } });
+      await app.call("POST", "/golf/admin/send", { token: host });
+      for (const t of [ola, kari]) await app.call("POST", "/golf/respond", { token: t, body: { answer: "accept", binding_confirmed: true } });
+      return { host, ola, kari };
+    }
+
+    it("åpner 25. april 2027 kl. 09:00 norsk tid", () => {
+      const r = app.sql.prepare("SELECT opens_at FROM golf_legevakt").get() as { opens_at: string };
+      expect(new Date(r.opens_at).toLocaleString("nb-NO", { timeZone: "Europe/Oslo" })).toBe("25.4.2027, 09:00:00");
+    });
+
+    it("er skjult for laget til den åpner, men verten ser den og kan teste", async () => {
+      const { host, ola } = await team();
+      const g = (await app.call("GET", "/golf", { token: ola })).json.golf;
+      expect(g.legevakt).toBeNull();
+      expect((await app.call("POST", "/golf/legevakt", { token: ola, body: { score: 3 } })).status).toBe(409);
+      // Verten kan melde dagsformen og se listen før søndagen.
+      const h = await app.call("POST", "/golf/legevakt", { token: host, body: { score: 2 } });
+      expect(h.json.legevakt).toMatchObject({ open: false, my_score: 2 });
+      const admin = (await app.call("GET", "/golf/admin", { token: host })).json.legevakt;
+      expect(admin).toMatchObject({ open: false, notified_at: null, opens_at: "2027-04-25T07:00:00Z" });
+      // Verten først (meldt 2), så laget som ikke har meldt ennå.
+      expect(admin.patients.map((p: { id: number; score: number | null }) => [p.id, p.score])).toEqual([
+        [ids(app)[HOST], 2],
+        [ids(app)[KARI], null],
+        [ids(app)[OLA], null],
+      ]);
+    });
+
+    it("bare de som har sagt ja kan melde seg, og de dårligste står øverst", async () => {
+      const { ola, kari } = await team();
+      openNow();
+      app.sql.exec(`INSERT INTO guests (code, name, created_at) VALUES ('9999', 'Utenfor', 'x')`);
+      const outsider = await app.login("9999");
+      expect((await app.call("POST", "/golf/legevakt", { token: outsider, body: { score: 1 } })).status).toBe(404);
+      expect((await app.call("POST", "/golf/legevakt", { token: ola, body: { score: 0 } })).status).toBe(400);
+      expect((await app.call("POST", "/golf/legevakt", { token: ola, body: { score: 11 } })).status).toBe(400);
+      expect((await app.call("POST", "/golf/legevakt", { token: ola, body: { score: 2.5 } })).status).toBe(400);
+      // Ikke meldt: nederst, uten tall.
+      let l = (await app.call("POST", "/golf/legevakt", { token: ola, body: { score: 7 } })).json.legevakt;
+      expect(l.patients.map((p: { name: string; score: number | null }) => [p.name, p.score])).toEqual([
+        ["Ola Hansen", 7],
+        ["Kari Nordmann", null],
+      ]);
+      l = (await app.call("POST", "/golf/legevakt", { token: kari, body: { score: 2 } })).json.legevakt;
+      expect(l.my_score).toBe(2);
+      expect(l.patients.map((p: { name: string }) => p.name)).toEqual(["Kari Nordmann", "Ola Hansen"]);
+      // Ola blir dårligere utover morgenen.
+      await app.call("POST", "/golf/legevakt", { token: ola, body: { score: 1 } });
+      const g = (await app.call("GET", "/golf", { token: kari })).json.golf;
+      expect(g.legevakt.open).toBe(true);
+      expect(g.legevakt.patients.map((p: { name: string }) => p.name)).toEqual(["Ola Hansen", "Kari Nordmann"]);
+    });
+
+    it("varselet går én gang, bare til laget og verten, og ikke før tiden", async () => {
+      const { generateKeyPairSync } = await import("node:crypto");
+      const pem = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+      app = createApp({ APNS_KEY: pem, APNS_KEY_ID: "K", APNS_TEAM_ID: "T", APNS_TOPIC: "no.test" });
+      seedGuests(app);
+      const { host } = await team();
+      app.sql.exec(`INSERT INTO guests (code, name, created_at) VALUES ('9999', 'Utenfor', 'x')`);
+      for (const [code, tok] of [[HOST, "aa"], [OLA, "bb"], [KARI, "cc"], ["9999", "dd"]]) {
+        await app.call("POST", "/devices", { token: await app.login(code), body: { token: tok.repeat(32), environment: "production" } });
+      }
+      const sent: { url: string; body: string }[] = [];
+      vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => (sent.push({ url, body: String(init.body) }), new Response(""))));
+      // For tidlig: ingenting.
+      expect(await openLegevakt(app.env)).toBe(0);
+      expect(sent).toHaveLength(0);
+      // Testvarselet går bare til verten.
+      await app.call("POST", "/golf/admin/legevakt/test", { token: host });
+      expect(sent.map((s) => s.url.split("/").pop())).toEqual(["aa".repeat(32)]);
+      sent.length = 0;
+      openNow();
+      expect(await openLegevakt(app.env)).toBe(3);
+      expect(sent.map((s) => s.url.split("/").pop()).sort()).toEqual(["aa".repeat(32), "bb".repeat(32), "cc".repeat(32)]);
+      expect(JSON.parse(sent[0].body).aps.alert.title).toBe("Legevakten er åpen 🚑");
+      sent.length = 0;
+      expect(await openLegevakt(app.env)).toBe(0);
+      expect(sent).toHaveLength(0);
+    });
   });
 
   it("verten kan endre teksten, men ikke tømme det som må stå der", async () => {

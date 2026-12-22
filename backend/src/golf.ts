@@ -1,4 +1,5 @@
 import { guestDischarges } from "./golf_discharge";
+import { guestLegevakt, hostLegevakt } from "./legevakt";
 import { hostIds, sendPush } from "./push";
 import { type Ctx, type GuestRow, type Route, HttpError, body, now, photoUrl, requireHost, requireMe, text } from "./util";
 
@@ -86,7 +87,7 @@ async function teams(ctx: Ctx) {
  * Buss og program når verten slår på reveal_details. Lagene og banen først når verten
  * kunngjør dem på bussen; før det sendes de ikke fra serveren i det hele tatt.
  */
-async function guestView(ctx: Ctx, inv: InviteRow) {
+async function guestView(ctx: Ctx, inv: InviteRow, me: GuestRow) {
   const i = await info(ctx);
   const taken = await acceptedCount(ctx);
   const base = {
@@ -116,6 +117,7 @@ async function guestView(ctx: Ctx, inv: InviteRow) {
     teams_announced: !!i.teams_announced,
     course_revealed: !!i.course_revealed,
     players: await players(ctx),
+    legevakt: await guestLegevakt(ctx, me),
     ...(await guestDischarges(ctx)),
   };
 }
@@ -142,6 +144,7 @@ async function adminView(ctx: Ctx) {
     teams: await teams(ctx),
     counts: { selected: count("selected"), invited: count("invited"), accepted: count("accepted"), declined: count("declined") },
     invites,
+    legevakt: await hostLegevakt(ctx),
   };
 }
 
@@ -159,7 +162,7 @@ export const golfRoutes: Route[] = [
       const me = requireMe(ctx);
       const inv = await inviteFor(ctx, me.id);
       if (!inv || (inv.status !== "invited" && inv.status !== "accepted")) throw notFound();
-      return { golf: await guestView(ctx, inv) };
+      return { golf: await guestView(ctx, inv, me) };
     },
   ],
   [
@@ -196,7 +199,7 @@ export const golfRoutes: Route[] = [
         ),
       );
       if (!yes) return { golf: null };
-      return { golf: await guestView(ctx, (await inviteFor(ctx, me.id))!) };
+      return { golf: await guestView(ctx, (await inviteFor(ctx, me.id))!, me) };
     },
   ],
 
