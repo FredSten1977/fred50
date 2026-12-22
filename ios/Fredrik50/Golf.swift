@@ -100,6 +100,8 @@ struct GolfAdmin: Decodable, Equatable {
     var legevakt: Legevakt?
     /// Antall skademeldinger. Valgfri, så appen tåler eldre backend.
     var injuries: Int?
+    /// Blodprøven på bussen (Blodprove.swift).
+    var blodprove: BlodproveAdmin?
 }
 
 extension Store {
@@ -552,6 +554,7 @@ struct GolfAdminView: View {
                 if a.counts.accepted > 0 { GolfBusAdminSection(admin: a) }
                 if let l = a.legevakt { LegevaktAdminSection(legevakt: l) }
                 injurySection(a)
+                if let b = a.blodprove { BlodproveAdminSection(admin: b) }
                 selectSection(a)
                 infoSection
             } else {

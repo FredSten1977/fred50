@@ -20,6 +20,8 @@ struct Legevakt: Decodable, Equatable {
     let patients: [LegevaktPatient]
     /// Bare for verten: når varselet gikk ut.
     var notifiedAt: String?
+    /// Blodprøven (Blodprove.swift). Valgfri, så appen tåler eldre backend.
+    var blodprove: Blodprove?
 }
 
 /// Triage etter dagsform: 1 er verst.
@@ -100,6 +102,8 @@ struct LegevaktPanel: View {
                 }
             }
             .card()
+
+            if let b = legevakt.blodprove { BlodprovePanel(blodprove: b) }
         }
     }
 
