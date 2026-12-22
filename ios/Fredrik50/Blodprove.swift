@@ -2,7 +2,7 @@ import SwiftUI
 
 // Blodprøven søndag (golf-repair), en del av legevakten.
 // 1. Om morgenen svarer pasientene på noen spørsmål om formen og får en laboratorierapport.
-// 2. Ved bussdøra åpner verten gjetningen: de gjetter promillen fra lørdagen og blåser.
+// 2. Ved bussdøra åpner verten gjetningen: de gjetter promillen sin akkurat nå og blåser.
 //    Verten taster inn målingen.
 // 3. Verten viser resultatene: gjetning mot måling, hvem som var nærmest, og resepten
 //    (fordelen i konkurransen) til de tre med høyest måling.
@@ -523,7 +523,7 @@ struct GuessCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("PRØVETAKING").font(.system(size: 12, weight: .semibold)).tracking(2).opacity(0.8)
-            Text("Hva var promillen din i går?").font(Theme.title(21).weight(.semibold))
+            Text("Hva er promillen din nå?").font(Theme.title(21).weight(.semibold))
             Text("Gjett før du blåser. Nærmest fasiten vinner.").font(.system(size: 13)).opacity(0.85)
             Text(Promille.text(guess))
                 .font(.system(size: 34, weight: .bold).monospacedDigit())
