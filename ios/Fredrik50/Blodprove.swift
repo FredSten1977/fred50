@@ -234,11 +234,11 @@ struct BlodproveForm: View {
             } label: {
                 if sending { ProgressView().tint(Theme.cream) } else { Text("Send til laboratoriet") }
             }
-            .buttonStyle(RaisedButton(color: Theme.red))
+            .buttonStyle(RaisedButton(color: Clinic.green))
             .disabled(wayHome == nil || lastDrink == nil || sending)
             .opacity(wayHome == nil || lastDrink == nil ? 0.5 : 1)
         }
-        .card()
+        .clinicCard()
         .onAppear {
             if let e = existing {
                 sleep = e.sleepHours ?? sleep
@@ -281,11 +281,12 @@ struct LabReportCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            ClinicLetterhead(subtitle: "Laboratoriet · blodprøve")
             HStack {
-                Text("LABORATORIERAPPORT").font(.system(size: 12, weight: .semibold)).tracking(2).foregroundStyle(Theme.muted)
+                Text("LABORATORIERAPPORT").font(.system(size: 11, weight: .semibold)).tracking(2).foregroundStyle(Clinic.label)
                 Spacer()
-                Text(report.result == nil ? "Foreløpig" : "Endelig")
-                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.red)
+                Text(report.result == nil ? "Foreløpig svar" : "Endelig svar")
+                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(Clinic.green)
             }
             VStack(spacing: 0) {
                 ForEach(report.lab) { v in
@@ -296,7 +297,7 @@ struct LabReportCard: View {
                         }
                         Spacer()
                         Text(v.value).font(.system(size: 14).monospacedDigit()).multilineTextAlignment(.trailing)
-                        Text(v.flag ?? "").font(.system(size: 13, weight: .heavy)).foregroundStyle(Theme.red).frame(width: 22)
+                        Text(v.flag ?? "").font(.system(size: 13, weight: .heavy)).foregroundStyle(Clinic.cross).frame(width: 22)
                     }
                     .padding(.vertical, 6)
                     Divider().overlay(Theme.line)
@@ -311,21 +312,21 @@ struct LabReportCard: View {
                 }
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text("DIAGNOSE").font(.system(size: 11, weight: .semibold)).tracking(2).foregroundStyle(Theme.muted)
+                Text("DIAGNOSE").font(.system(size: 11, weight: .semibold)).tracking(2).foregroundStyle(Clinic.label)
                 Text(report.diagnosis.title).font(Theme.title(20).weight(.semibold))
                 Text(report.diagnosis.text).font(.system(size: 14))
             }
             if let rx = report.result?.prescription {
                 Text("℞ Resept: \(rx)")
                     .font(.system(size: 15, weight: .bold))
-                    .redCard(padding: 12, radius: 14)
+                    .clinicHeroCard(padding: 12, radius: 14)
             }
             if waiting {
-                Text("Prøven er analysert. Svaret kommer snart.").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.red)
+                Text("Prøven er analysert. Svaret kommer snart.").font(.system(size: 13, weight: .semibold)).foregroundStyle(Clinic.green)
             }
             Text(report.disclaimer).font(.system(size: 11)).foregroundStyle(Theme.muted)
         }
-        .card()
+        .clinicCard()
     }
 }
 
@@ -353,15 +354,15 @@ struct GuessCard: View {
                     sending = false
                 }
             } label: {
-                if sending { ProgressView().tint(Theme.red) } else { Text(current == nil ? "Lever gjetningen" : "Endre gjetningen") }
+                if sending { ProgressView().tint(Clinic.green) } else { Text(current == nil ? "Lever gjetningen" : "Endre gjetningen") }
             }
-            .buttonStyle(OutlineButton(color: Theme.red))
+            .buttonStyle(OutlineButton(color: Clinic.green))
             .disabled(sending)
             if let c = current {
                 Text("Levert: \(Promille.text(c)). Gå og blås.").font(.system(size: 14, weight: .semibold))
             }
         }
-        .redCard()
+        .clinicHeroCard()
         .onAppear { if let c = current { guess = c } }
     }
 }
@@ -382,7 +383,7 @@ struct BlodproveResults: View {
                     if i < results.count - 1 { Divider().overlay(Theme.line) }
                 }
             }
-            .card()
+            .clinicCard()
         }
     }
 
@@ -398,7 +399,7 @@ struct BlodproveResults: View {
                 Text(r.diagnosis.title).font(.system(size: 13)).foregroundStyle(Theme.muted).lineLimit(1)
                 Text(detail(r)).font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.muted)
                 if let rx = r.prescription {
-                    Text("℞ \(rx)").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.red)
+                    Text("℞ \(rx)").font(.system(size: 13, weight: .bold)).foregroundStyle(Clinic.cross)
                 }
             }
             Spacer()
