@@ -41,6 +41,7 @@ struct MemoriesView: View {
                         .disabled(saving || (newText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && media == nil))
                         Button("Avbryt") { adding = false }.buttonStyle(OutlineButton())
                     }
+                    MemoryBookNotice()
                 }.card()
             } else {
                 Button("Legg til bilde, video og tekst") { adding = true }.buttonStyle(PrimaryButton(color: Theme.red))
@@ -126,6 +127,7 @@ struct WallView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     ScreenHeader(title: "Wallen", eyebrow: "Hils på de andre")
+                    MemoryBookNotice()
                     if store.posts.isEmpty {
                         Text("Ingen innlegg ennå. Si hei til de andre gjestene!").font(.system(size: 15)).foregroundStyle(Theme.muted)
                     }
@@ -219,7 +221,7 @@ struct WallView: View {
             Button("Slett", role: .destructive) { Task { await store.deleteComment(c) } }
             Button("Avbryt", role: .cancel) {}
         } message: { c in
-            Text(c.mine ? "Kommentaren din slettes for alle." : "Kommentaren fra \(c.author) slettes for alle.")
+            Text((c.mine ? "Kommentaren din" : "Kommentaren fra \(c.author)") + " forsvinner for alle, men blir tatt vare på i Fredriks minnebok.")
         }
         .task { await store.loadPosts() }
     }
@@ -345,7 +347,7 @@ struct InfoView: View {
 private func deleteMessage(media: String?, mine: Bool, author: String) -> String {
     let what = media == "video" ? "Videoen og teksten" : media != nil ? "Bildet og teksten" : "Teksten"
     let whose = mine ? "" : " fra \(author)"
-    return "\(what)\(whose) slettes for alle. Dette kan ikke angres."
+    return "\(what)\(whose) forsvinner for alle, men blir tatt vare på i Fredriks minnebok."
 }
 
 private extension View {
