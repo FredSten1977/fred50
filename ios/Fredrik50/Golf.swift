@@ -54,6 +54,8 @@ struct GolfState: Decodable, Equatable {
     var courseRevealed: Bool?
     /// Friskmeldingene etter golfturen. Kommer først når Fredrik har sendt dem.
     var discharges: [GolfDischarge]?
+    /// Resultatlisten med vinnerlaget. Kommer først når Fredrik har kåret vinneren (GolfScore.swift).
+    var result: GolfResult?
     /// Legevakten søndag morgen. Kommer først når den har åpnet (se Legevakt.swift).
     var legevakt: Legevakt?
     /// Sant når Fredrik har åpnet legevakten («Meld inn skade»). Valgfri, så appen tåler eldre backend.
@@ -102,6 +104,8 @@ struct GolfAdmin: Decodable, Equatable {
     var injuries: Int?
     /// Blodprøven på bussen (Blodprove.swift).
     var blodprove: BlodproveAdmin?
+    /// Lagscore og vinner (GolfScore.swift). Valgfri, så appen tåler eldre backend.
+    var scores: GolfScoresAdmin?
 }
 
 extension Store {
@@ -475,6 +479,7 @@ struct GolfView: View {
     var body: some View {
         Screen(title: store.golf?.title ?? "Golf-repair", eyebrow: "Klinikken · taushetsplikt", background: Clinic.background, eyebrowColor: Clinic.green) {
             if let g = store.golf {
+                if let r = g.result { GolfResultSection(result: r) }
                 GolfDischargeSection(golf: g)
                 // Søndag morgen: legevakten øverst.
                 if let l = g.legevakt { LegevaktPanel(legevakt: l) }
@@ -555,6 +560,7 @@ struct GolfAdminView: View {
                 if let l = a.legevakt { LegevaktAdminSection(legevakt: l) }
                 injurySection(a)
                 if let b = a.blodprove { BlodproveAdminSection(admin: b) }
+                if let s = a.scores { GolfScoreAdminSection(admin: s) }
                 selectSection(a)
                 infoSection
             } else {

@@ -81,7 +81,9 @@ struct GolfDischargeSection: View {
     var body: some View {
         if let all = golf.discharges, !all.isEmpty {
             VStack(alignment: .leading, spacing: 16) { content(all) }
-                .sheet(item: $open) { d in GolfDischargeView(discharge: d) }
+                .sheet(item: $open) { d in
+                    GolfDischargeView(discharge: d, winner: d.team.map { golf.result?.winnerTeamIds.contains($0.id) ?? false } ?? false)
+                }
         }
     }
 
@@ -132,6 +134,8 @@ struct GolfDischargeSection: View {
 struct GolfDischargeView: View {
     let discharge: GolfDischarge
     var preview = false
+    /// Sant når laget hans vant golf-repair (og vinneren er kåret).
+    var winner = false
     @Environment(\.dismiss) private var dismiss
     @State private var zoom = false
 
@@ -173,6 +177,9 @@ struct GolfDischargeView: View {
                 }
                 if let team = discharge.team {
                     Label(team.name, systemImage: "person.3.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(Clinic.label)
+                    if winner {
+                        Text("🏆 Vinnerlaget · friskest av alle").font(.system(size: 15, weight: .bold)).foregroundStyle(Clinic.green)
+                    }
                 }
                 HStack {
                     Text(patientNumber(discharge.guestId)).font(.system(size: 12, weight: .semibold, design: .monospaced)).foregroundStyle(Theme.muted)
