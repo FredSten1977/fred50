@@ -1,5 +1,6 @@
 // Wall (tekst, bilder, video og kommentarer) og Minner (bilde og tekst fra et år gjesten velger, eller uten årstall).
 
+import { deleteUnused } from "./minnebok";
 import { sendPush } from "./push";
 import { type Ctx, type GuestRow, type Route, HttpError, body, newToken, now, photoUrl, requireMe, text } from "./util";
 
@@ -161,7 +162,7 @@ export const socialRoutes: Route[] = [
         ctx.env.DB.prepare("DELETE FROM post_likes WHERE post_id = ?").bind(id),
         ctx.env.DB.prepare("DELETE FROM posts WHERE id = ?").bind(id),
       ]);
-      if (p.media_key) await ctx.env.MEDIA.delete(p.media_key);
+      if (p.media_key) await deleteUnused(ctx, [p.media_key]);
       return { ok: true };
     },
   ],
@@ -258,7 +259,7 @@ export const socialRoutes: Route[] = [
       if (!m) throw new HttpError(404, "Fant ikke minnet");
       if (m.guest_id !== me.id && !me.is_host) throw new HttpError(403, "Du kan bare slette dine egne minner");
       await ctx.env.DB.prepare("DELETE FROM memories WHERE id = ?").bind(Number(ctx.params.id)).run();
-      if (m.media_key) await ctx.env.MEDIA.delete(m.media_key);
+      if (m.media_key) await deleteUnused(ctx, [m.media_key]);
       return { ok: true };
     },
   ],

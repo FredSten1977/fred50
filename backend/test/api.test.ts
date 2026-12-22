@@ -174,13 +174,13 @@ describe("hilsener til Fredrik", () => {
     const book = await app.call("GET", "/greetings", { token: await app.login(HOST) });
     expect(book.json.greetings[0]).toMatchObject({ guest_name: "Kari Nordmann", text: "Kjære Fredrik" });
     expect(book.json.greetings[0].media.map((m: { type: string }) => m.type)).toEqual(["video", "image"]);
-    // Fjernes et vedlegg, slettes filen.
+    // Fjernes et vedlegg, tas filen vare på i vertens minnebok (minnearkivet).
     await app.call("POST", "/greetings/mine", { token: kari, body: { text: "Kjære Fredrik", media_keys: [bilde] } });
-    expect(app.media.objects.has(video)).toBe(false);
+    expect(app.media.objects.has(video)).toBe(true);
     expect(app.media.objects.has(bilde)).toBe(true);
-    // Trekkes hilsenen, slettes resten.
+    // Trekkes hilsenen, beholdes også resten for minneboken.
     await app.call("DELETE", "/greetings/mine", { token: kari });
-    expect(app.media.objects.has(bilde)).toBe(false);
+    expect(app.media.objects.has(bilde)).toBe(true);
   });
   it("avviser ugyldige vedlegg og sletter ikke andres filer", async () => {
     const kari = await app.login(KARI);
@@ -622,19 +622,19 @@ describe("profilbilde", () => {
     expect(mem[0].author_photo_url).toBe(`/media/${up.json.key}`);
   });
 
-  it("nytt bilde erstatter det gamle, og det gamle slettes", async () => {
+  it("nytt bilde erstatter det gamle, og det gamle tas vare på i minnearkivet", async () => {
     const kari = await app.login(KARI);
     const first = await upload(kari);
     await app.call("POST", "/me/photo", { token: kari, body: { media_key: first.json.key } });
     const second = await upload(kari);
     const r = await app.call("POST", "/me/photo", { token: kari, body: { media_key: second.json.key } });
     expect(r.json.guest.photo_url).toBe(`/media/${second.json.key}`);
-    expect(app.media.objects.has(first.json.key)).toBe(false);
+    expect(app.media.objects.has(first.json.key)).toBe(true);
     expect(app.media.objects.has(second.json.key)).toBe(true);
 
     const del = await app.call("DELETE", "/me/photo", { token: kari });
     expect(del.json.guest.photo_url).toBeNull();
-    expect(app.media.objects.has(second.json.key)).toBe(false);
+    expect(app.media.objects.has(second.json.key)).toBe(true);
   });
 
   it("avviser video, ukjente filer, filer som er i bruk og manglende innlogging", async () => {
@@ -665,14 +665,14 @@ describe("profilbilde", () => {
     expect(r.json.guest.photo_url).toBe(`/media/${first.json.key}`);
     expect((await app.call("GET", "/me", { token: kari })).json.guest.photo_url).toBe(`/media/${first.json.key}`);
 
-    // Nytt bilde fra verten erstatter det gamle, som slettes.
+    // Nytt bilde fra verten erstatter det gamle, som tas vare på i minnearkivet.
     const second = await upload(host);
     await app.call("POST", `/guests/${karisId}/photo`, { token: host, body: { media_key: second.json.key } });
-    expect(app.media.objects.has(first.json.key)).toBe(false);
+    expect(app.media.objects.has(first.json.key)).toBe(true);
 
     const del = await app.call("DELETE", `/guests/${karisId}/photo`, { token: host });
     expect(del.json.guest.photo_url).toBeNull();
-    expect(app.media.objects.has(second.json.key)).toBe(false);
+    expect(app.media.objects.has(second.json.key)).toBe(true);
   });
 
   it("bare verten kan sette andres profilbilde", async () => {
@@ -954,9 +954,9 @@ describe("golf-repair (hemmelig)", () => {
     const seen = await app.call("GET", "/golf/injuries", { token: kari });
     expect(seen.json.injuries[0]).toMatchObject({ mine: false, can_delete: false });
     expect((await app.call("DELETE", `/golf/injuries/${id}`, { token: kari })).status).toBe(403);
-    // Verten sletter, og filen forsvinner fra R2.
+    // Verten sletter, og filen blir liggende for minneboken.
     expect((await app.call("DELETE", `/golf/injuries/${id}`, { token: host })).json.injuries).toEqual([]);
-    expect(app.media.objects.has(key)).toBe(false);
+    expect(app.media.objects.has(key)).toBe(true);
     // Stenger verten igjen, ser laget ingenting, men verten kan fortsatt se og sende inn.
     await app.call("POST", "/golf/admin/info", { token: host, body: { injuries_open: false } });
     const hostPost = await app.call("POST", "/golf/injuries", { token: host, body: { media_key: await up(host), patient_id: olaId } });
@@ -1151,7 +1151,7 @@ describe("golf-repair: friskmelding etterpå", () => {
     expect(JSON.parse(sent[0].body)).toMatchObject({ aps: { alert: { title: "Du er friskmeldt 🩺", body: "Åpne appen." } }, tab: "golf" });
   });
 
-  it("lagbildet må være et bilde, og det gamle slettes når det byttes", async () => {
+  it("lagbildet må være et bilde, og det gamle tas vare på når det byttes", async () => {
     const { host, ola } = await setup();
     const video = await upload(host, "video/mp4");
     expect((await app.call("POST", "/golf/admin/team-photo/1", { token: host, body: { media_key: video.json.key } })).status).toBe(400);
@@ -1162,9 +1162,9 @@ describe("golf-repair: friskmelding etterpå", () => {
     expect((await app.call("POST", "/golf/admin/team-photo/2", { token: host, body: { media_key: a.json.key } })).status).toBe(400);
     const b = await upload(host);
     await app.call("POST", "/golf/admin/team-photo/1", { token: host, body: { media_key: b.json.key } });
-    expect((await app.call("GET", `/media/${a.json.key}`)).status).toBe(404);
+    expect((await app.call("GET", `/media/${a.json.key}`)).status).toBe(200);
     const del = await app.call("DELETE", "/golf/admin/team-photo/1", { token: host });
     expect(del.json.teams[0].photo_url).toBeNull();
-    expect((await app.call("GET", `/media/${b.json.key}`)).status).toBe(404);
+    expect((await app.call("GET", `/media/${b.json.key}`)).status).toBe(200);
   });
 });

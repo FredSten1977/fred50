@@ -3,6 +3,7 @@ import { golfRoutes } from "./golf";
 import { golfDischargeRoutes } from "./golf_discharge";
 import { greetingRoutes } from "./greetings";
 import { legevaktRoutes, openLegevakt } from "./legevakt";
+import { memoryBookRoutes } from "./minnebok";
 import { partyRoutes } from "./party";
 import { pushRoutes } from "./push";
 import { serveMedia, socialRoutes } from "./social";
@@ -21,6 +22,7 @@ const routes: Route[] = [
   ...golfRoutes,
   ...legevaktRoutes,
   ...blodproveRoutes,
+  ...memoryBookRoutes,
   ...golfDischargeRoutes,
 ];
 

@@ -1,7 +1,7 @@
 import { guestDischarges } from "./golf_discharge";
 import { hostBlodprove } from "./blodprove";
 import { guestLegevakt, hostLegevakt } from "./legevakt";
-import { deleteUnused } from "./greetings";
+import { deleteUnused } from "./minnebok";
 import { hostIds, sendPush } from "./push";
 import { mediaRef } from "./social";
 import { type Ctx, type GuestRow, type Route, HttpError, body, now, photoUrl, requireHost, requireMe, text } from "./util";
