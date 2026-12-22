@@ -827,7 +827,7 @@ describe("golf-repair (hemmelig)", () => {
     expect((await app.call("POST", "/golf/injuries", { token: kari, body: { media_key: await up(kari) } })).status).toBe(404);
     // Legevakten er stengt: Ola ser en tom liste og kan ikke sende inn.
     expect((await app.call("GET", "/golf", { token: ola })).json.golf.injuries_open).toBe(false);
-    expect((await app.call("GET", "/golf/injuries", { token: ola })).json).toEqual({ open: false, injuries: [] });
+    expect((await app.call("GET", "/golf/injuries", { token: ola })).json).toEqual({ open: false, patients: [], injuries: [] });
     expect((await app.call("POST", "/golf/injuries", { token: ola, body: { media_key: await up(ola) } })).status).toBe(403);
     // Verten åpner.
     const opened = await app.call("POST", "/golf/admin/info", { token: host, body: { injuries_open: true } });
@@ -849,6 +849,7 @@ describe("golf-repair (hemmelig)", () => {
       can_delete: true,
     });
     expect(sent.json.injuries[0].patient.id).toBe(hostId);
+    expect(sent.json.patients.map((p: { name: string }) => p.name)).toEqual(["Fredrik", "Ola Hansen"]);
     // Kari ser fortsatt ingenting, heller ikke via Wall.
     expect((await app.call("GET", "/golf/injuries", { token: kari })).status).toBe(404);
     expect(JSON.stringify((await app.call("GET", "/posts", { token: kari })).json)).not.toContain(key);

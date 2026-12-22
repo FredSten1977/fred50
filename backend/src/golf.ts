@@ -168,6 +168,23 @@ async function injuries(ctx: Ctx, me: GuestRow) {
   }));
 }
 
+/** Hvem en skade kan gjelde: verten og de som har sagt ja. */
+async function patients(ctx: Ctx) {
+  const r = await ctx.env.DB.prepare(
+    `SELECT g.id, g.name, g.photo_key FROM guests g LEFT JOIN golf_invites i ON i.guest_id = g.id
+     WHERE g.is_host = 1 OR i.status = 'accepted' ORDER BY g.is_host DESC, g.name`,
+  ).all<{ id: number; name: string; photo_key: string | null }>();
+  return r.results.map((p) => ({ id: p.id, name: p.name, photo_url: photoUrl(p.photo_key) }));
+}
+
+/** Svaret på alle skaderutene: om legevakten er åpen, hvem som kan være pasient, og meldingene. */
+async function injuryView(ctx: Ctx, me: GuestRow) {
+  const open = await injuriesOpen(ctx);
+  // Før verten åpner legevakten ser laget ingenting. Verten ser alltid alt.
+  const visible = open || !!me.is_host;
+  return { open, patients: visible ? await patients(ctx) : [], injuries: visible ? await injuries(ctx, me) : [] };
+}
+
 /** Pasienten må være på laget: verten eller en som har sagt ja. */
 async function validPatient(ctx: Ctx, v: unknown): Promise<number | null> {
   if (v === undefined || v === null) return null;
@@ -237,10 +254,7 @@ export const golfRoutes: Route[] = [
     "GET",
     "/golf/injuries",
     async (ctx) => {
-      // Før verten åpner legevakten ser de som har sagt ja ingenting. Verten ser alltid alt.
-      const me = await requireTeam(ctx);
-      const open = await injuriesOpen(ctx);
-      return { open, injuries: open || me.is_host ? await injuries(ctx, me) : [] };
+      return injuryView(ctx, await requireTeam(ctx));
     },
   ],
   [
@@ -260,7 +274,7 @@ export const golfRoutes: Route[] = [
       )
         .bind(me.id, patient, media.key, media.kind, caption, now())
         .run();
-      return { open: await injuriesOpen(ctx), injuries: await injuries(ctx, me) };
+      return injuryView(ctx, me);
     },
   ],
   [
@@ -275,7 +289,7 @@ export const golfRoutes: Route[] = [
       if (x.reporter_id !== me.id && !me.is_host) throw new HttpError(403, "Bare Fredrik kan slette andres skademeldinger");
       await ctx.env.DB.prepare("DELETE FROM golf_injuries WHERE id = ?").bind(Number(ctx.params.id)).run();
       await deleteUnused(ctx, [x.media_key]);
-      return { open: await injuriesOpen(ctx), injuries: await injuries(ctx, me) };
+      return injuryView(ctx, me);
     },
   ],
 
