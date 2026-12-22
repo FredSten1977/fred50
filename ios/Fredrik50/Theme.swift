@@ -40,13 +40,14 @@ struct Heading: View {
 struct ScreenHeader: View {
     let title: String
     var eyebrow: String?
+    var eyebrowColor: Color = Theme.brown
     var body: some View {
         HStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: 4) {
                 if let eyebrow {
                     Text(eyebrow.uppercased())
                         .font(.system(size: 12, weight: .semibold)).tracking(3)
-                        .foregroundStyle(Theme.brown)
+                        .foregroundStyle(eyebrowColor)
                 }
                 Text(title).font(Theme.title(32).weight(.bold)).foregroundStyle(Theme.ink)
             }
@@ -226,11 +227,14 @@ struct SlidingPicker<Value: Hashable>: View {
 struct Screen<Content: View>: View {
     let title: String
     var eyebrow: String? = nil
+    /// Golf-repair har egne farger (se Clinic i Golf.swift). Alle andre skjermer bruker standardverdiene.
+    var background: Color = Theme.cream
+    var eyebrowColor: Color = Theme.brown
     @ViewBuilder var content: Content
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                ScreenHeader(title: title, eyebrow: eyebrow)
+                ScreenHeader(title: title, eyebrow: eyebrow, eyebrowColor: eyebrowColor)
                 content
             }
             .padding(.horizontal, 22)
@@ -238,7 +242,7 @@ struct Screen<Content: View>: View {
             .padding(.bottom, 30)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(Theme.cream.ignoresSafeArea())
+        .background(background.ignoresSafeArea())
         .foregroundStyle(Theme.ink)
     }
 }
