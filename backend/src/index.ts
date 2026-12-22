@@ -1,3 +1,4 @@
+import { golfRoutes } from "./golf";
 import { greetingRoutes } from "./greetings";
 import { partyRoutes } from "./party";
 import { pushRoutes } from "./push";
@@ -14,6 +15,7 @@ const routes: Route[] = [
   ...socialRoutes,
   ...pushRoutes,
   ...greetingRoutes,
+  ...golfRoutes,
 ];
 
 const compiled = routes.map(([method, path, handler]) => {

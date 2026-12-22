@@ -689,3 +689,94 @@ describe("profilbilde", () => {
     expect((await app.call("POST", `/guests/${olasId}/photo`, { token: host, body: { media_key: video.json.key } })).status).toBe(400);
   });
 });
+
+describe("golf-repair (hemmelig)", () => {
+  const ids = (app: TestApp) => {
+    const r = app.sql.prepare("SELECT id, code FROM guests").all() as { id: number; code: string }[];
+    return Object.fromEntries(r.map((x) => [x.code, x.id]));
+  };
+  /** Lager n ekstra gjester og gir id-ene deres. */
+  const extraGuests = (n: number) =>
+    Array.from({ length: n }, (_, i) => {
+      const code = String(7000 + i);
+      app.sql.exec(`INSERT INTO guests (code, name, created_at) VALUES ('${code}', 'Gjest ${i}', 'x')`);
+      return { code, id: ids(app)[code] };
+    });
+
+  it("er usynlig for gjester som ikke er invitert, og før verten sender", async () => {
+    const host = await app.login(HOST);
+    const kari = await app.login(KARI);
+    const ola = await app.login(OLA);
+    expect((await app.call("GET", "/golf", { token: kari })).status).toBe(404);
+    expect((await app.call("GET", "/golf/admin", { token: kari })).status).toBe(403);
+    await app.call("POST", "/golf/admin/invitees", { token: host, body: { guest_ids: [ids(app)[OLA]] } });
+    // Valgt, men ikke sendt: Ola ser fortsatt ingenting.
+    const before = await app.call("GET", "/golf", { token: ola });
+    expect(before.status).toBe(404);
+    expect(before.json.error).toBe("Fant ikke siden");
+    expect((await app.call("POST", "/golf/respond", { token: ola, body: { answer: "accept", binding_confirmed: true } })).status).toBe(404);
+    const sent = await app.call("POST", "/golf/admin/send", { token: host });
+    expect(sent.json.sent).toBe(1);
+    const inv = await app.call("GET", "/golf", { token: ola });
+    expect(inv.json.golf).toMatchObject({ status: "invited", meet_text: "Oppmøte kl. 11:30 i Marstranderveien 18", seats: 16 });
+    expect(inv.json.golf.players).toBeUndefined();
+    expect((await app.call("GET", "/golf", { token: kari })).status).toBe(404);
+  });
+
+  it("ja er bindende, krever bekreftelse, og gir Golf-fanen med hvem som er med", async () => {
+    const host = await app.login(HOST);
+    const ola = await app.login(OLA);
+    await app.call("POST", "/golf/admin/invitees", { token: host, body: { guest_ids: [ids(app)[OLA]] } });
+    await app.call("POST", "/golf/admin/send", { token: host });
+    expect((await app.call("POST", "/golf/respond", { token: ola, body: { answer: "accept" } })).status).toBe(400);
+    const yes = await app.call("POST", "/golf/respond", { token: ola, body: { answer: "accept", binding_confirmed: true } });
+    expect(yes.json.golf).toMatchObject({ status: "accepted", seats_taken: 1 });
+    expect(yes.json.golf.players.map((p: { name: string }) => p.name)).toEqual(["Ola Hansen"]);
+    expect(yes.json.golf.course).toBeUndefined();
+    expect((await app.call("POST", "/golf/respond", { token: ola, body: { answer: "decline" } })).status).toBe(409);
+    // Bane og buss vises først når verten slår det på.
+    await app.call("POST", "/golf/admin/info", { token: host, body: { course: "Hemmelig bane", reveal_details: true } });
+    expect((await app.call("GET", "/golf", { token: ola })).json.golf.course).toBe("Hemmelig bane");
+    // Verten kan melde ham av.
+    await app.call("DELETE", `/golf/admin/invitees/${ids(app)[OLA]}`, { token: host });
+    expect((await app.call("GET", "/golf", { token: ola })).status).toBe(404);
+  });
+
+  it("nei skjuler alt, og verten kan invitere en ny", async () => {
+    const host = await app.login(HOST);
+    const ola = await app.login(OLA);
+    await app.call("POST", "/golf/admin/invitees", { token: host, body: { guest_ids: [ids(app)[OLA]] } });
+    await app.call("POST", "/golf/admin/send", { token: host });
+    expect((await app.call("POST", "/golf/respond", { token: ola, body: { answer: "decline" } })).json.golf).toBeNull();
+    expect((await app.call("GET", "/golf", { token: ola })).status).toBe(404);
+    await app.call("POST", "/golf/admin/invitees", { token: host, body: { guest_ids: [ids(app)[KARI]] } });
+    const admin = await app.call("POST", "/golf/admin/send", { token: host });
+    expect(admin.json.sent).toBe(1);
+    expect(admin.json.counts).toEqual({ selected: 0, invited: 1, accepted: 0, declined: 1 });
+  });
+
+  it("maks 16 plasser, og verten kan ikke invitere seg selv", async () => {
+    const host = await app.login(HOST);
+    const extra = extraGuests(17);
+    expect((await app.call("POST", "/golf/admin/invitees", { token: host, body: { guest_ids: [ids(app)[HOST]] } })).status).toBe(400);
+    await app.call("POST", "/golf/admin/invitees", { token: host, body: { guest_ids: extra.map((g) => g.id) } });
+    expect((await app.call("POST", "/golf/admin/send", { token: host })).status).toBe(400);
+    await app.call("DELETE", `/golf/admin/invitees/${extra[16].id}`, { token: host });
+    expect((await app.call("POST", "/golf/admin/send", { token: host })).json.sent).toBe(16);
+    // Den 17. kan ikke sende før noen har takket nei.
+    await app.call("POST", "/golf/admin/invitees", { token: host, body: { guest_ids: [extra[16].id] } });
+    expect((await app.call("POST", "/golf/admin/send", { token: host })).status).toBe(400);
+    for (const g of extra.slice(0, 16)) {
+      const t = await app.login(g.code);
+      expect((await app.call("POST", "/golf/respond", { token: t, body: { answer: "accept", binding_confirmed: true } })).status).toBe(200);
+    }
+    expect((await app.call("GET", "/golf/admin", { token: host })).json.counts.accepted).toBe(16);
+  });
+
+  it("verten kan endre teksten, men ikke tømme det som må stå der", async () => {
+    const host = await app.login(HOST);
+    expect((await app.call("POST", "/golf/admin/info", { token: host, body: { meet_text: " " } })).status).toBe(400);
+    const r = await app.call("POST", "/golf/admin/info", { token: host, body: { deadline: "Svar innen 1. mars" } });
+    expect(r.json.info).toMatchObject({ deadline: "Svar innen 1. mars", reveal_details: false, title: "Golf-repair" });
+  });
+});
