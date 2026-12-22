@@ -1,4 +1,5 @@
 import { guestDischarges } from "./golf_discharge";
+import { hostBlodprove } from "./blodprove";
 import { guestLegevakt, hostLegevakt } from "./legevakt";
 import { deleteUnused } from "./greetings";
 import { hostIds, sendPush } from "./push";
@@ -149,6 +150,7 @@ async function adminView(ctx: Ctx) {
     invites,
     legevakt: await hostLegevakt(ctx),
     injuries: (await ctx.env.DB.prepare("SELECT COUNT(*) AS n FROM golf_injuries").first<number>("n")) ?? 0,
+    blodprove: await hostBlodprove(ctx.env),
   };
 }
 

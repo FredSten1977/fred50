@@ -1,3 +1,4 @@
+import { blodproveRoutes } from "./blodprove";
 import { golfRoutes } from "./golf";
 import { golfDischargeRoutes } from "./golf_discharge";
 import { greetingRoutes } from "./greetings";
@@ -22,6 +23,7 @@ const routes: Route[] = [
   ...golfRoutes,
   ...golfDischargeRoutes,
   ...legevaktRoutes,
+  ...blodproveRoutes,
 ];
 
 const compiled = routes.map(([method, path, handler]) => {
