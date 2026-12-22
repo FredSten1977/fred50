@@ -18,6 +18,9 @@ CREATE TABLE golf_info (
   meet_text TEXT NOT NULL,
   invite_text TEXT NOT NULL,
   deadline TEXT NOT NULL DEFAULT '',
+  -- Hva gjesten betaler selv. Står i invitasjonen før de sier bindende ja.
+  cost_text TEXT NOT NULL DEFAULT 'Greenfee og drikke på bussen betaler du selv.',
+  greenfee TEXT NOT NULL DEFAULT '',
   course TEXT NOT NULL DEFAULT '',
   bus_text TEXT NOT NULL DEFAULT '',
   program TEXT NOT NULL DEFAULT '',
