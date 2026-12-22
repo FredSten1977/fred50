@@ -1,4 +1,5 @@
 import { guestDischarges } from "./golf_discharge";
+import { guestResult, hostScores } from "./golf_score";
 import { hostBlodprove } from "./blodprove";
 import { guestLegevakt, hostLegevakt } from "./legevakt";
 import { deleteUnused } from "./greetings";
@@ -121,6 +122,7 @@ async function guestView(ctx: Ctx, inv: InviteRow, me: GuestRow) {
     course_revealed: !!i.course_revealed,
     players: await players(ctx),
     injuries_open: !!i.injuries_open,
+    ...(await guestResult(ctx.env, inv.guest_id)),
     legevakt: await guestLegevakt(ctx, me),
     ...(await guestDischarges(ctx)),
   };
@@ -149,6 +151,7 @@ async function adminView(ctx: Ctx) {
     counts: { selected: count("selected"), invited: count("invited"), accepted: count("accepted"), declined: count("declined") },
     invites,
     legevakt: await hostLegevakt(ctx),
+    scores: await hostScores(ctx.env),
     injuries: (await ctx.env.DB.prepare("SELECT COUNT(*) AS n FROM golf_injuries").first<number>("n")) ?? 0,
     blodprove: await hostBlodprove(ctx.env),
   };
