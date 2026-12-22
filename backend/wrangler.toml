@@ -35,3 +35,9 @@ namespace_id = "5050"
   [ratelimits.simple]
   limit = 10
   period = 60
+
+# Legevakten søndag 25. april kl. 09:00 norsk tid (07:00 UTC): sender «Legevakten er åpen»
+# til golf-repair-laget. Kjører hvert 10. minutt den morgenen i tilfelle en kjøring feiler;
+# varselet går bare én gang (golf_legevakt.notified_at) og aldri før opens_at.
+[triggers]
+crons = ["*/10 7-8 25 4 *"]
