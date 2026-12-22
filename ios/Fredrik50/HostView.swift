@@ -28,6 +28,9 @@ struct HostView: View {
             NavigationLink { GuestListView() } label: { hostRow("Gjestelisten", "Skriv 2–3 setninger om hver gjest", "person.3") }
             NavigationLink { InfoView() } label: { hostRow("Praktisk info", "Slik gjestene ser den", "mappin.and.ellipse") }
             NavigationLink { GolfAdminView() } label: { hostRow("Golf-repair", golfSummary, "cross.case.fill") }
+            NavigationLink { MemoryBookView() } label: {
+                hostRow("Minnebok", "Alt gjestene har skrevet og delt, også det som er slettet", "books.vertical")
+            }
         }
         .task {
             await store.loadGuests()
