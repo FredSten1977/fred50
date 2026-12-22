@@ -812,6 +812,73 @@ describe("golf-repair (hemmelig)", () => {
     expect((await app.call("GET", "/golf/admin", { token: host })).json.counts.accepted).toBe(16);
   });
 
+  it("meld inn skade: bare laget ser bildene, og knappen åpner først når verten vil", async () => {
+    const host = await app.login(HOST);
+    const ola = await app.login(OLA);
+    const kari = await app.login(KARI);
+    const [olaId, kariId, hostId] = [ids(app)[OLA], ids(app)[KARI], ids(app)[HOST]];
+    const up = async (token: string) =>
+      (await app.call("POST", "/media", { token, raw: new Uint8Array([1, 2, 3]), contentType: "image/jpeg" })).json.key as string;
+    await app.call("POST", "/golf/admin/invitees", { token: host, body: { guest_ids: [olaId, kariId] } });
+    await app.call("POST", "/golf/admin/send", { token: host });
+    await app.call("POST", "/golf/respond", { token: ola, body: { answer: "accept", binding_confirmed: true } });
+    // Kari er invitert, men har ikke svart: hun ser ingenting.
+    expect((await app.call("GET", "/golf/injuries", { token: kari })).status).toBe(404);
+    expect((await app.call("POST", "/golf/injuries", { token: kari, body: { media_key: await up(kari) } })).status).toBe(404);
+    // Legevakten er stengt: Ola ser en tom liste og kan ikke sende inn.
+    expect((await app.call("GET", "/golf", { token: ola })).json.golf.injuries_open).toBe(false);
+    expect((await app.call("GET", "/golf/injuries", { token: ola })).json).toEqual({ open: false, injuries: [] });
+    expect((await app.call("POST", "/golf/injuries", { token: ola, body: { media_key: await up(ola) } })).status).toBe(403);
+    // Verten åpner.
+    const opened = await app.call("POST", "/golf/admin/info", { token: host, body: { injuries_open: true } });
+    expect(opened.json.info).toMatchObject({ injuries_open: true, reveal_details: false });
+    expect((await app.call("GET", "/golf", { token: ola })).json.golf.injuries_open).toBe(true);
+    // Pasienten må være på laget (Kari har ikke sagt ja), og bildet må finnes.
+    expect((await app.call("POST", "/golf/injuries", { token: ola, body: { media_key: await up(ola), patient_id: kariId } })).status).toBe(400);
+    expect((await app.call("POST", "/golf/injuries", { token: ola, body: { caption: "uten bilde" } })).status).toBe(400);
+    const key = await up(ola);
+    const sent = await app.call("POST", "/golf/injuries", { token: ola, body: { media_key: key, patient_id: hostId, caption: "Akutt dansegulv-skade" } });
+    expect(sent.status).toBe(200);
+    expect(sent.json.injuries).toHaveLength(1);
+    expect(sent.json.injuries[0]).toMatchObject({
+      reporter: "Ola Hansen",
+      caption: "Akutt dansegulv-skade",
+      media_url: `/media/${key}`,
+      media_type: "image",
+      mine: true,
+      can_delete: true,
+    });
+    expect(sent.json.injuries[0].patient.id).toBe(hostId);
+    // Kari ser fortsatt ingenting, heller ikke via Wall.
+    expect((await app.call("GET", "/golf/injuries", { token: kari })).status).toBe(404);
+    expect(JSON.stringify((await app.call("GET", "/posts", { token: kari })).json)).not.toContain(key);
+    // Verten ser alt, også i oversikten.
+    expect((await app.call("GET", "/golf/admin", { token: host })).json.injuries).toBe(1);
+    const id = sent.json.injuries[0].id;
+    // Kari sier ja og ser bildet, men kan ikke slette Olas.
+    await app.call("POST", "/golf/respond", { token: kari, body: { answer: "accept", binding_confirmed: true } });
+    const seen = await app.call("GET", "/golf/injuries", { token: kari });
+    expect(seen.json.injuries[0]).toMatchObject({ mine: false, can_delete: false });
+    expect((await app.call("DELETE", `/golf/injuries/${id}`, { token: kari })).status).toBe(403);
+    // Verten sletter, og filen forsvinner fra R2.
+    expect((await app.call("DELETE", `/golf/injuries/${id}`, { token: host })).json.injuries).toEqual([]);
+    expect(app.media.objects.has(key)).toBe(false);
+    // Stenger verten igjen, ser laget ingenting, men verten kan fortsatt se og sende inn.
+    await app.call("POST", "/golf/admin/info", { token: host, body: { injuries_open: false } });
+    const hostPost = await app.call("POST", "/golf/injuries", { token: host, body: { media_key: await up(host), patient_id: olaId } });
+    expect(hostPost.json.injuries).toHaveLength(1);
+    expect((await app.call("GET", "/golf/injuries", { token: ola })).json.injuries).toEqual([]);
+    // Den som meldte inn kan slette sin egen.
+    await app.call("POST", "/golf/admin/info", { token: host, body: { injuries_open: true } });
+    const own = await app.call("POST", "/golf/injuries", { token: ola, body: { media_key: await up(ola) } });
+    const mine = own.json.injuries.find((x: { mine: boolean }) => x.mine);
+    expect(mine.patient).toBeNull();
+    expect((await app.call("DELETE", `/golf/injuries/${mine.id}`, { token: ola })).status).toBe(200);
+    // Fjerner verten Ola fra golf-repair, mister han tilgangen.
+    await app.call("DELETE", `/golf/admin/invitees/${olaId}`, { token: host });
+    expect((await app.call("GET", "/golf/injuries", { token: ola })).status).toBe(404);
+  });
+
   it("verten kan endre teksten, men ikke tømme det som må stå der", async () => {
     const host = await app.login(HOST);
     expect((await app.call("POST", "/golf/admin/info", { token: host, body: { meet_text: " " } })).status).toBe(400);
