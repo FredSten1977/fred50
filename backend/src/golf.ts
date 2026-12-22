@@ -1,3 +1,4 @@
+import { guestDischarges } from "./golf_discharge";
 import { hostBlodprove } from "./blodprove";
 import { guestLegevakt, hostLegevakt } from "./legevakt";
 import { hostIds, sendPush } from "./push";
@@ -14,7 +15,7 @@ const INFO_FIELDS = ["title", "when_text", "meet_text", "invite_text", "deadline
 /** Må ha innhold. Resten kan stå tomme. */
 const REQUIRED: readonly string[] = ["title", "when_text", "meet_text", "invite_text", "cost_text"];
 type InfoField = (typeof INFO_FIELDS)[number];
-type GolfInfo = Record<InfoField, string> & { reveal_details: number; updated_at: string };
+type GolfInfo = Record<InfoField, string> & { reveal_details: number; teams_announced: number; course_revealed: number; updated_at: string };
 type InviteRow = { guest_id: number; status: string; created_at: string; invited_at: string | null; responded_at: string | null };
 
 const MAX_LEN: Record<InfoField, number> = {
@@ -33,7 +34,7 @@ const MAX_LEN: Record<InfoField, number> = {
 const notFound = () => new HttpError(404, "Fant ikke siden");
 
 async function info(ctx: Ctx): Promise<GolfInfo> {
-  return (await ctx.env.DB.prepare(`SELECT ${INFO_FIELDS.join(", ")}, reveal_details, updated_at FROM golf_info WHERE id = 1`).first<GolfInfo>())!;
+  return (await ctx.env.DB.prepare(`SELECT ${INFO_FIELDS.join(", ")}, reveal_details, teams_announced, course_revealed, updated_at FROM golf_info WHERE id = 1`).first<GolfInfo>())!;
 }
 
 async function inviteFor(ctx: Ctx, guestId: number) {
@@ -65,9 +66,27 @@ async function players(ctx: Ctx) {
   return r.results.map((p) => ({ id: p.id, name: p.name, photo_url: photoUrl(p.photo_key), journal: journal(p) }));
 }
 
+export const MAX_TEAMS = 8;
+type TeamRow = { id: number; name: string };
+type MemberRow = { guest_id: number; team_id: number; name: string; photo_key: string | null };
+
+/** Lagene Fredrik har satt, med medlemmer. Tomme lag tas med, så verten ser dem. */
+async function teams(ctx: Ctx) {
+  const t = await ctx.env.DB.prepare("SELECT id, name FROM golf_teams ORDER BY id").all<TeamRow>();
+  const m = await ctx.env.DB.prepare(
+    `SELECT m.guest_id, m.team_id, g.name, g.photo_key FROM golf_team_members m JOIN guests g ON g.id = m.guest_id ORDER BY g.name`,
+  ).all<MemberRow>();
+  return t.results.map((team) => ({
+    id: team.id,
+    name: team.name,
+    players: m.results.filter((x) => x.team_id === team.id).map((x) => ({ id: x.guest_id, name: x.name, photo_url: photoUrl(x.photo_key) })),
+  }));
+}
+
 /**
  * Det gjesten får se. Før ja: bare invitasjonen. Etter ja: også hvem som er med.
- * Bane, buss og program først når verten slår på reveal_details.
+ * Buss og program når verten slår på reveal_details. Lagene og banen først når verten
+ * kunngjør dem på bussen; før det sendes de ikke fra serveren i det hele tatt.
  */
 async function guestView(ctx: Ctx, inv: InviteRow, me: GuestRow) {
   const i = await info(ctx);
@@ -85,8 +104,23 @@ async function guestView(ctx: Ctx, inv: InviteRow, me: GuestRow) {
     greenfee: i.greenfee,
   };
   if (inv.status !== "accepted") return base;
-  const details = i.reveal_details ? { course: i.course, bus_text: i.bus_text, program: i.program } : {};
-  return { ...base, ...details, players: await players(ctx), legevakt: await guestLegevakt(ctx, me) };
+  const details = i.reveal_details ? { bus_text: i.bus_text, program: i.program } : {};
+  const course = i.course_revealed ? { course: i.course } : {};
+  const announced = i.teams_announced ? await teams(ctx) : null;
+  const lineup = announced
+    ? { teams: announced.filter((t) => t.players.length > 0), my_team_id: announced.find((t) => t.players.some((p) => p.id === inv.guest_id))?.id ?? null }
+    : {};
+  return {
+    ...base,
+    ...details,
+    ...course,
+    ...lineup,
+    teams_announced: !!i.teams_announced,
+    course_revealed: !!i.course_revealed,
+    players: await players(ctx),
+    ...(await guestDischarges(ctx)),
+    legevakt: await guestLegevakt(ctx, me),
+  };
 }
 
 async function adminView(ctx: Ctx) {
@@ -106,8 +140,9 @@ async function adminView(ctx: Ctx) {
   const count = (s: string) => invites.filter((x) => x.status === s).length;
   const i = await info(ctx);
   return {
-    info: { ...i, reveal_details: !!i.reveal_details },
+    info: { ...i, reveal_details: !!i.reveal_details, teams_announced: !!i.teams_announced, course_revealed: !!i.course_revealed },
     seats: GOLF_SEATS,
+    teams: await teams(ctx),
     counts: { selected: count("selected"), invited: count("invited"), accepted: count("accepted"), declined: count("declined") },
     invites,
     legevakt: await hostLegevakt(ctx),
@@ -215,7 +250,11 @@ export const golfRoutes: Route[] = [
     async (ctx) => {
       // Fjerner gjesten helt: Golf-fanen forsvinner for ham. Brukes også for å melde av en som har sagt ja.
       requireHost(ctx);
-      await ctx.env.DB.prepare("DELETE FROM golf_invites WHERE guest_id = ?").bind(Number(ctx.params.id)).run();
+      const id = Number(ctx.params.id);
+      await ctx.env.DB.batch([
+        ctx.env.DB.prepare("DELETE FROM golf_team_members WHERE guest_id = ?").bind(id),
+        ctx.env.DB.prepare("DELETE FROM golf_invites WHERE guest_id = ?").bind(id),
+      ]);
       return adminView(ctx);
     },
   ],
@@ -241,6 +280,79 @@ export const golfRoutes: Route[] = [
   ],
   [
     "POST",
+    "/golf/admin/teams",
+    async (ctx) => {
+      // Fredrik setter lagene selv. Erstatter alle lag. Lag-id (1-8) er stabil, så andre ting
+      // (lagbilde) kan knyttes til den. Bare de som har sagt ja, og verten, kan stå på et lag.
+      requireHost(ctx);
+      const b = await body<{ teams?: unknown }>(ctx.req);
+      if (!Array.isArray(b.teams) || b.teams.length > MAX_TEAMS) throw new HttpError(400, `Lag opp til ${MAX_TEAMS} lag`);
+      const allowed = new Set(
+        (
+          await ctx.env.DB.prepare("SELECT guest_id AS id FROM golf_invites WHERE status = 'accepted' UNION SELECT id FROM guests WHERE is_host = 1").all<{
+            id: number;
+          }>()
+        ).results.map((x) => x.id),
+      );
+      const seenTeams = new Set<number>();
+      const seenGuests = new Set<number>();
+      const parsed = (b.teams as Record<string, unknown>[]).map((t) => {
+        const id = t?.id;
+        if (!Number.isInteger(id) || (id as number) < 1 || (id as number) > MAX_TEAMS || seenTeams.has(id as number)) throw new HttpError(400, "Ugyldig lagnummer");
+        seenTeams.add(id as number);
+        const name = text(t.name ?? "", "name", 60, false);
+        if (!Array.isArray(t.guest_ids) || t.guest_ids.some((g) => !Number.isInteger(g))) throw new HttpError(400, "Velg spillere");
+        for (const g of t.guest_ids as number[]) {
+          if (!allowed.has(g)) throw new HttpError(400, "Bare de som har sagt ja kan stå på et lag");
+          if (seenGuests.has(g)) throw new HttpError(400, "En spiller kan bare stå på ett lag");
+          seenGuests.add(g);
+        }
+        return { id: id as number, name, guest_ids: t.guest_ids as number[] };
+      });
+      const ts = now();
+      const db = ctx.env.DB;
+      await db.batch([
+        db.prepare("DELETE FROM golf_team_members"),
+        ...(parsed.length
+          ? [db.prepare(`DELETE FROM golf_teams WHERE id NOT IN (${parsed.map(() => "?").join(",")})`).bind(...parsed.map((t) => t.id))]
+          : [db.prepare("DELETE FROM golf_teams")]),
+        ...parsed.map((t) =>
+          db.prepare("INSERT INTO golf_teams (id, name, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT (id) DO UPDATE SET name = ?2, updated_at = ?3").bind(t.id, t.name, ts),
+        ),
+        ...parsed.flatMap((t) => t.guest_ids.map((g) => db.prepare("INSERT INTO golf_team_members (guest_id, team_id, updated_at) VALUES (?, ?, ?)").bind(g, t.id, ts))),
+      ]);
+      return adminView(ctx);
+    },
+  ],
+  [
+    "POST",
+    "/golf/admin/announce",
+    async (ctx) => {
+      // Kunngjøringen på bussen: lagene eller banen blir synlige for de som har sagt ja,
+      // og bare de får varsel. on: false skjuler igjen (uten varsel), f.eks. etter en test.
+      requireHost(ctx);
+      const b = await body<{ what?: string; on?: boolean }>(ctx.req);
+      if (b.what !== "teams" && b.what !== "course") throw new HttpError(400, "Velg lag eller bane");
+      const on = b.on !== false;
+      const i = await info(ctx);
+      if (on && b.what === "teams") {
+        const n = (await ctx.env.DB.prepare("SELECT COUNT(*) AS n FROM golf_team_members").first<number>("n")) ?? 0;
+        if (n === 0) throw new HttpError(400, "Sett lagene først");
+      }
+      if (on && b.what === "course" && !i.course.trim()) throw new HttpError(400, "Skriv inn banen først");
+      const col = b.what === "teams" ? "teams_announced" : "course_revealed";
+      const was = b.what === "teams" ? i.teams_announced : i.course_revealed;
+      await ctx.env.DB.prepare(`UPDATE golf_info SET ${col} = ?, updated_at = ? WHERE id = 1`).bind(on ? 1 : 0, now()).run();
+      if (on && !was) {
+        const ids = (await ctx.env.DB.prepare("SELECT guest_id FROM golf_invites WHERE status = 'accepted'").all<{ guest_id: number }>()).results.map((x) => x.guest_id);
+        const alert = b.what === "teams" ? { title: "Behandlingsteamene er klare 🩺", body: "Se hvem du blir behandlet sammen med." } : { title: "Behandlingsstedet er avslørt 🚑", body: "Se hvor behandlingen foregår." };
+        ctx.waitUntil(sendPush(ctx.env, ids, alert, { important: true, data: { tab: "golf" } }));
+      }
+      return adminView(ctx);
+    },
+  ],
+  [
+    "POST",
     "/golf/admin/send",
     async (ctx) => {
       // Sender invitasjonen til alle som er valgt, men ikke har fått den. Ingen andre får vite noe.
@@ -256,7 +368,7 @@ export const golfRoutes: Route[] = [
       await ctx.env.DB.prepare("UPDATE golf_invites SET status = 'invited', invited_at = ? WHERE status = 'selected'").bind(ts).run();
       // Nøytral tekst, så låseskjermen ikke røper noe for andre som ser telefonen.
       ctx.waitUntil(
-        sendPush(ctx.env, ids, { title: "Du er utvalgt 🤫", body: "Åpne appen." }, { data: { tab: "golf" } }),
+        sendPush(ctx.env, ids, { title: "Du er innkalt 🩺", body: "Dr. Fredrik har en time til deg. Åpne appen." }, { data: { tab: "golf" } }),
       );
       return { sent: ids.length, ...(await adminView(ctx)) };
     },
