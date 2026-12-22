@@ -36,6 +36,7 @@ const TABLES = [
   "golf_discharges",
   "golf_blodprove",
   "memory_archive",
+  "media_meta",
 ] as const;
 
 type Row = Record<string, unknown>;

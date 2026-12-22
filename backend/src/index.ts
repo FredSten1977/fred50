@@ -3,6 +3,7 @@ import { golfRoutes } from "./golf";
 import { golfDischargeRoutes } from "./golf_discharge";
 import { greetingRoutes } from "./greetings";
 import { legevaktRoutes, openLegevakt } from "./legevakt";
+import { filmRoutes } from "./film";
 import { memoryBookRoutes } from "./minnebok";
 import { partyRoutes } from "./party";
 import { pushRoutes } from "./push";
@@ -23,6 +24,7 @@ const routes: Route[] = [
   ...legevaktRoutes,
   ...blodproveRoutes,
   ...memoryBookRoutes,
+  ...filmRoutes,
   ...golfDischargeRoutes,
 ];
 
@@ -45,7 +47,7 @@ export default {
         headers: {
           "access-control-allow-origin": "*",
           "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
-          "access-control-allow-headers": "authorization, content-type",
+          "access-control-allow-headers": "authorization, content-type, x-taken-at, x-duration",
         },
       });
     }
