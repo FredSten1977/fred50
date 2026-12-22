@@ -218,7 +218,7 @@ export const golfRoutes: Route[] = [
       await ctx.env.DB.prepare("UPDATE golf_invites SET status = 'invited', invited_at = ? WHERE status = 'selected'").bind(ts).run();
       // Nøytral tekst, så låseskjermen ikke røper noe for andre som ser telefonen.
       ctx.waitUntil(
-        sendPush(ctx.env, ids, { title: "Hemmelig invitasjon 🤫", body: "Du har fått en personlig invitasjon fra Fredrik. Åpne appen." }, { data: { tab: "golf" } }),
+        sendPush(ctx.env, ids, { title: "Du er utvalgt 🤫", body: "Åpne appen." }, { data: { tab: "golf" } }),
       );
       return { sent: ids.length, ...(await adminView(ctx)) };
     },
