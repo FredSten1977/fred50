@@ -132,8 +132,8 @@ struct GolfInviteCard: View {
                 HStack(spacing: 14) {
                     Text("🤫").font(.system(size: 34))
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Personlig invitasjon").font(Theme.title(20).weight(.semibold))
-                        Text("Bare til deg, fra Fredrik. Trykk for å åpne.").font(.system(size: 14)).opacity(0.85)
+                        Text("Du er utvalgt").font(Theme.title(20).weight(.semibold))
+                        Text("Innkalling fra Fredrik, bare til deg. Trykk for å åpne.").font(.system(size: 14)).opacity(0.85)
                     }
                     Spacer()
                     Image(systemName: "chevron.right")
@@ -154,18 +154,12 @@ struct GolfInviteView: View {
     @State private var confirmNo = false
 
     var body: some View {
-        Screen(title: golf.title, eyebrow: "Hemmelig invitasjon") {
-            VStack(alignment: .leading, spacing: 10) {
-                Label(golf.whenText, systemImage: "calendar")
-                Label(golf.meetText, systemImage: "mappin.and.ellipse")
-                if !golf.deadline.isEmpty { Label(golf.deadline, systemImage: "hourglass") }
-            }
-            .font(.system(size: 16, weight: .semibold))
-            .oliveCard()
+        Screen(title: golf.title, eyebrow: "Du er utvalgt") {
+            HoldTheDateCard(golf: golf)
 
             Text(golf.inviteText).font(.system(size: 16)).card()
 
-            GolfCostCard(golf: golf)
+            GolfCostLine(golf: golf)
 
             Text("Påmeldingen er bindende. \(max(golf.seats - golf.seatsTaken, 0)) av \(golf.seats) plasser er ledige.")
                 .font(.system(size: 14)).foregroundStyle(Theme.muted)
@@ -193,21 +187,47 @@ struct GolfInviteView: View {
     }
 }
 
-/// Hva gjesten betaler selv. Står før «Jeg er med!», fordi påmeldingen er bindende.
-struct GolfCostCard: View {
+/// «Hold av dagen»: det viktigste, øverst i invitasjonen og i Golf-fanen.
+struct HoldTheDateCard: View {
+    let golf: GolfState
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("HOLD AV DAGEN").font(.system(size: 12, weight: .semibold)).tracking(3).opacity(0.75)
+            Text(golf.whenText).font(Theme.title(26).weight(.bold))
+            Label(golf.meetText, systemImage: "mappin.and.ellipse").font(.system(size: 15, weight: .semibold))
+            if !golf.deadline.isEmpty {
+                Label(golf.deadline, systemImage: "hourglass").font(.system(size: 14)).opacity(0.85)
+            }
+        }
+        .oliveCard(padding: 20)
+    }
+}
+
+/// Hva gjesten betaler selv, som én liten linje. Står før «Jeg er med!», fordi påmeldingen er bindende.
+struct GolfCostLine: View {
     let golf: GolfState
     var body: some View {
         if let cost = golf.costText, !cost.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                Label("Dette betaler du selv", systemImage: "creditcard")
-                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.brown)
-                Text(cost).font(.system(size: 16))
-                if let fee = golf.greenfee, !fee.isEmpty {
-                    Text("Greenfee: \(fee)").font(.system(size: 16, weight: .semibold))
+            let fee = (golf.greenfee ?? "").isEmpty ? "" : " Greenfee \(golf.greenfee!)."
+            Text(cost + fee).font(.system(size: 13)).foregroundStyle(Theme.muted)
+        }
+    }
+}
+
+/// De som har sagt ja, med bilde og fornavn.
+struct GolfTeamGrid: View {
+    let players: [GolfPlayer]
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 14) {
+            ForEach(players) { p in
+                VStack(spacing: 6) {
+                    GuestAvatar(name: p.name, photoUrl: p.photoUrl, size: 62)
+                    Text(p.name.components(separatedBy: " ").first ?? p.name)
+                        .font(.system(size: 13, weight: .semibold)).lineLimit(1)
                 }
             }
-            .card()
         }
+        .card()
     }
 }
 
@@ -219,32 +239,20 @@ struct GolfView: View {
     var body: some View {
         Screen(title: store.golf?.title ?? "Golf-repair", eyebrow: "Hemmelig · bare for laget") {
             if let g = store.golf {
-                VStack(alignment: .leading, spacing: 10) {
-                    Label(g.whenText, systemImage: "calendar")
-                    Label(g.meetText, systemImage: "mappin.and.ellipse")
+                HoldTheDateCard(golf: g)
+
+                if let players = g.players {
+                    Heading(text: "Laget (\(players.count) av \(g.seats))", size: 20)
+                    GolfTeamGrid(players: players)
                 }
-                .font(.system(size: 16, weight: .semibold))
-                .oliveCard()
 
                 Text(g.inviteText).font(.system(size: 16)).card()
-
-                GolfCostCard(golf: g)
 
                 detail("Golfbane", g.course, "flag")
                 detail("Buss", g.busText, "bus")
                 detail("Program", g.program, "list.bullet")
 
-                if let players = g.players {
-                    Heading(text: "Med på laget (\(players.count) av \(g.seats))", size: 20)
-                    ForEach(players) { p in
-                        HStack(spacing: 12) {
-                            GuestAvatar(name: p.name, photoUrl: p.photoUrl, size: 40)
-                            Text(p.name).font(.system(size: 16, weight: .semibold))
-                            Spacer()
-                        }
-                        .card()
-                    }
-                }
+                GolfCostLine(golf: g)
 
                 Text("Hold det hemmelig for de andre gjestene. 🤫")
                     .font(.system(size: 14)).foregroundStyle(Theme.muted)
@@ -300,7 +308,7 @@ struct GolfAdminView: View {
                 Task { sentCount = await store.sendGolfInvites() }
             }
         } message: {
-            Text("Bare de valgte får et varsel («Hemmelig invitasjon») og ser invitasjonen. Ingen andre merker noe.")
+            Text("Bare de valgte får et varsel («Du er utvalgt 🤫 Åpne appen.») og ser invitasjonen. Ingen andre merker noe.")
         }
         .confirmationDialog("Fjerne \(removing?.name ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                             titleVisibility: .visible) {
