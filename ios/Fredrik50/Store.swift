@@ -139,7 +139,7 @@ struct Broadcast: Decodable, Identifiable {
     let createdAt: String
 }
 
-enum AppTab: Hashable { case home, songs, memories, wall, last }
+enum AppTab: Hashable { case home, songs, memories, wall, golf, last }
 
 /// All data kommer fra backend på Cloudflare. Gjesten forblir innlogget (token lagres på telefonen).
 @MainActor
@@ -160,6 +160,12 @@ final class Store: ObservableObject {
     @Published var speeches: SpeechState?
     /// Hilsenboken (bare verten får den fra serveren).
     @Published var greetings: [Greeting] = []
+    /// Golf-repair: bare satt for inviterte gjester (serveren svarer 404 for alle andre).
+    @Published var golf: GolfState?
+    /// Vertens oversikt over golf-repair.
+    @Published var golfAdmin: GolfAdmin?
+    /// «Meld inn skade»: bildene laget sender inn på festkvelden. Bare for verten og de som har sagt ja.
+    @Published var golfInjuries: GolfInjuries?
     /// Serverens klokke minus telefonens, så nedtellingen stemmer selv om klokkene er litt ulike.
     @Published var clockOffset: TimeInterval = 0
     @Published var error: String?
@@ -208,6 +214,7 @@ final class Store: ObservableObject {
             api.token = r.token
             save(r.guest)
             await enablePush()
+            await loadGolf()
             return true
         } catch APIError.server {
             return false
@@ -219,6 +226,7 @@ final class Store: ObservableObject {
             let r: GuestResponse = try await api.request("GET", "/me")
             save(r.guest)
             await enablePush()
+            await loadGolf()
         } catch APIError.status(401), APIError.server("Du må logge inn") {
             logout()
         } catch {}
@@ -231,6 +239,9 @@ final class Store: ObservableObject {
         envelopeOpened = false
         selectedTab = .home
         greetings = []
+        golf = nil
+        golfAdmin = nil
+        golfInjuries = nil
     }
 
     // MARK: Svar og meldinger

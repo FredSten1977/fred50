@@ -32,6 +32,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 Task { await store.loadPosts() }
             case "inbox", "approve":
                 if store.isHost { store.selectedTab = .last }
+            case "golf":
+                // Invitasjonen ligger på Hjem til gjesten har svart, deretter Golf-fanen.
+                Task {
+                    await store.loadGolf()
+                    store.selectedTab = store.golf?.isAccepted == true ? .golf : .home
+                }
+            case "golf_admin":
+                if store.isHost { store.selectedTab = .last }
             case "speeches":
                 // Verten finner talene under Vert.
                 if store.isHost { store.selectedTab = .last }
@@ -45,6 +53,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         switch notification.request.content.userInfo["tab"] as? String {
         case "messages": await store?.loadMessages()
         case "wall": await store?.loadPosts()
+        case "golf": await store?.loadGolf()
+        case "golf_admin": await store?.loadGolfAdmin()
         default: break
         }
         if notification.request.content.userInfo["tab"] as? String == "speeches" {
