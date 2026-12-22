@@ -50,6 +50,10 @@ struct MainTabs: View {
             TabRoot { WallView() }.tabItem { Label("Wall", systemImage: "bubble.left.and.bubble.right") }.tag(AppTab.wall)
             if store.isHost {
                 TabRoot { HostView() }.tabItem { Label("Vert", systemImage: "megaphone") }.tag(AppTab.last)
+            } else if store.golf?.isAccepted == true {
+                // Golf-repair (hemmelig): plassen til Praktisk, som da ligger som et kort på Hjem.
+                // Seks faner ville gitt «Mer», og da ville Golf-fanen gjemt seg der.
+                TabRoot { GolfView() }.tabItem { Label("Golf", systemImage: "figure.golf") }.tag(AppTab.golf)
             } else {
                 TabRoot { InfoView() }.tabItem { Label("Praktisk", systemImage: "mappin.and.ellipse") }.tag(AppTab.last)
             }

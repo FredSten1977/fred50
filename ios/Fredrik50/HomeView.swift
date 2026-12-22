@@ -21,6 +21,7 @@ struct HomeView: View {
                     .padding(.bottom, 14)
 
                 VStack(alignment: .leading, spacing: 14) {
+                    GolfInviteCard()
                     if askDecline {
                         declineCard
                     } else if store.rsvp == .declined {
@@ -214,6 +215,14 @@ struct HomeView: View {
                     }
                     .buttonStyle(.plain)
                     .tilt()
+                    // Golf-fanen har tatt plassen til Praktisk i fanemenyen.
+                    if !store.isHost && store.golf?.isAccepted == true {
+                        NavigationLink { InfoView() } label: {
+                            FeatureTile(icon: "mappin.and.ellipse", title: "Praktisk", subtitle: "Tid, sted og det du trenger å vite")
+                        }
+                        .buttonStyle(.plain)
+                        .tilt()
+                    }
                 }
                 .padding(.horizontal, 22)
                 .padding(.top, 4)
