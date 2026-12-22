@@ -1,0 +1,111 @@
+name: CI
+
+# Kjører på hver PR mot main. Jobbene "Backend" og "iOS" er de som kreves
+# grønne før merge. En jobb som hoppes over (fordi PR-en ikke rører den
+# delen av koden) teller som bestått.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  changes:
+    name: Endringer
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      ios: ${{ steps.filter.outputs.ios }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            backend:
+              - 'backend/**'
+              - 'shared/**'
+              - '.github/workflows/**'
+            ios:
+              - 'ios/**'
+              - 'shared/**'
+              - '.github/workflows/**'
+
+  backend:
+    name: Backend
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - name: Finnes backend?
+        id: exists
+        working-directory: .
+        run: echo "yes=$([ -f backend/package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v7
+        if: steps.exists.outputs.yes == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - if: steps.exists.outputs.yes == 'true'
+        run: npm ci
+      - name: Typesjekk
+        if: steps.exists.outputs.yes == 'true'
+        run: npm run typecheck
+      - name: Tester
+        if: steps.exists.outputs.yes == 'true'
+        run: npm test
+
+  ios:
+    name: iOS
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
+    # macOS-minutter koster 10x på private repoer, derfor kjører jobben
+    # bare når noe under ios/ er endret.
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Finnes Xcode-prosjektet?
+        id: exists
+        run: echo "yes=$([ -d ios/Fredrik50.xcodeproj ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - name: Xcode-versjon
+        if: steps.exists.outputs.yes == 'true'
+        run: xcodebuild -version
+      - name: Bygg for simulator
+        if: steps.exists.outputs.yes == 'true'
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project ios/Fredrik50.xcodeproj \
+            -target Fredrik50 \
+            -sdk iphonesimulator \
+            -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO \
+            build | tee build.log | grep -E "error:|warning: |BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build.log
+      - name: Enhetstester
+        if: steps.exists.outputs.yes == 'true' && hashFiles('ios/Fredrik50Tests/**') != ''
+        run: |
+          set -o pipefail
+          # Første tilgjengelige iPhone-simulator, så jobben ikke knekker når Xcode-versjonen på runneren byttes.
+          udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
+          xcodebuild test \
+            -project ios/Fredrik50.xcodeproj \
+            -scheme Fredrik50 \
+            -destination "id=$udid" \
+            CODE_SIGNING_ALLOWED=NO | tee test.log | grep -E "error:|Test Case .* (passed|failed)|TEST (SUCCEEDED|FAILED)|Executed" || true
+          grep -q "TEST SUCCEEDED" test.log
