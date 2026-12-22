@@ -98,7 +98,7 @@ export interface TestApp {
   env: Env;
   sql: DatabaseSync;
   media: FakeR2;
-  call: (method: string, path: string, opts?: { token?: string; body?: unknown; raw?: BodyInit; contentType?: string }) => Promise<{ status: number; json: any }>;
+  call: (method: string, path: string, opts?: { token?: string; body?: unknown; raw?: BodyInit; contentType?: string; headers?: Record<string, string> }) => Promise<{ status: number; json: any }>;
   /** Logger inn med koden og gir token. */
   login: (code: string) => Promise<string>;
 }
@@ -118,6 +118,7 @@ export function createApp(extra: Partial<Env> = {}): TestApp {
     async call(method, path, opts = {}) {
       const headers: Record<string, string> = { "cf-connecting-ip": "10.0.0.1" };
       if (opts.token) headers.authorization = `Bearer ${opts.token}`;
+      Object.assign(headers, opts.headers);
       let reqBody: BodyInit | undefined;
       if (opts.raw !== undefined) {
         reqBody = opts.raw;
