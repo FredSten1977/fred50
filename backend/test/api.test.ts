@@ -736,9 +736,11 @@ describe("golf-repair (hemmelig)", () => {
     expect(yes.json.golf.players.map((p: { name: string }) => p.name)).toEqual(["Ola Hansen"]);
     expect(yes.json.golf.course).toBeUndefined();
     expect((await app.call("POST", "/golf/respond", { token: ola, body: { answer: "decline" } })).status).toBe(409);
-    // Bane og buss vises først når verten slår det på.
-    await app.call("POST", "/golf/admin/info", { token: host, body: { course: "Hemmelig bane", reveal_details: true } });
-    expect((await app.call("GET", "/golf", { token: ola })).json.golf.course).toBe("Hemmelig bane");
+    // Buss og program vises når verten slår det på. Banen avsløres for seg, på bussen.
+    await app.call("POST", "/golf/admin/info", { token: host, body: { course: "Hemmelig bane", bus_text: "Buss kl. 12", reveal_details: true } });
+    const shown = (await app.call("GET", "/golf", { token: ola })).json.golf;
+    expect(shown.bus_text).toBe("Buss kl. 12");
+    expect(shown.course).toBeUndefined();
     // Verten kan melde ham av.
     await app.call("DELETE", `/golf/admin/invitees/${ids(app)[OLA]}`, { token: host });
     expect((await app.call("GET", "/golf", { token: ola })).status).toBe(404);
@@ -817,5 +819,79 @@ describe("golf-repair (hemmelig)", () => {
     expect((await app.call("POST", "/golf/admin/info", { token: host, body: { meet_text: " " } })).status).toBe(400);
     const r = await app.call("POST", "/golf/admin/info", { token: host, body: { deadline: "Svar innen 1. mars", greenfee: "ca. 800 kr" } });
     expect(r.json.info).toMatchObject({ deadline: "Svar innen 1. mars", greenfee: "ca. 800 kr", reveal_details: false, title: "Golf-repair" });
+  });
+
+  /** Ola og Kari har sagt ja. */
+  const twoPlayers = async (host: string) => {
+    const ola = await app.login(OLA);
+    const kari = await app.login(KARI);
+    await app.call("POST", "/golf/admin/invitees", { token: host, body: { guest_ids: [ids(app)[OLA], ids(app)[KARI]] } });
+    await app.call("POST", "/golf/admin/send", { token: host });
+    for (const t of [ola, kari]) await app.call("POST", "/golf/respond", { token: t, body: { answer: "accept", binding_confirmed: true } });
+    return { ola, kari };
+  };
+
+  it("lagene: Fredrik setter dem, og de er skjult til han kunngjør dem", async () => {
+    const host = await app.login(HOST);
+    const { ola, kari } = await twoPlayers(host);
+    const [olaId, kariId, hostId] = [ids(app)[OLA], ids(app)[KARI], ids(app)[HOST]];
+    // Bare verten kan sette lag, og bare de som har sagt ja (og verten) kan stå på et.
+    expect((await app.call("POST", "/golf/admin/teams", { token: ola, body: { teams: [] } })).status).toBe(403);
+    expect((await app.call("POST", "/golf/admin/announce", { token: ola, body: { what: "teams" } })).status).toBe(403);
+    expect((await app.call("POST", "/golf/admin/announce", { token: host, body: { what: "teams" } })).status).toBe(400);
+    const extra = extraGuests(1)[0];
+    expect((await app.call("POST", "/golf/admin/teams", { token: host, body: { teams: [{ id: 1, name: "A", guest_ids: [extra.id] }] } })).status).toBe(400);
+    expect((await app.call("POST", "/golf/admin/teams", { token: host, body: { teams: [{ id: 1, guest_ids: [olaId] }, { id: 2, guest_ids: [olaId] }] } })).status).toBe(400);
+    expect((await app.call("POST", "/golf/admin/teams", { token: host, body: { teams: [{ id: 9, guest_ids: [] }] } })).status).toBe(400);
+    const set = await app.call("POST", "/golf/admin/teams", {
+      token: host,
+      body: { teams: [{ id: 1, name: "Slicerne", guest_ids: [olaId, hostId] }, { id: 2, name: "Hookerne", guest_ids: [kariId] }] },
+    });
+    expect(set.status).toBe(200);
+    expect(set.json.teams.map((t: { id: number; players: { id: number }[] }) => [t.id, t.players.map((p) => p.id).sort()])).toEqual([
+      [1, [hostId, olaId].sort()],
+      [2, [kariId]],
+    ]);
+    // Ikke kunngjort: serveren sender ingenting om lagene.
+    const before = (await app.call("GET", "/golf", { token: ola })).json.golf;
+    expect(before.teams).toBeUndefined();
+    expect(before.my_team_id).toBeUndefined();
+    expect(before.teams_announced).toBe(false);
+    const ann = await app.call("POST", "/golf/admin/announce", { token: host, body: { what: "teams" } });
+    expect(ann.json.info.teams_announced).toBe(true);
+    const after = (await app.call("GET", "/golf", { token: kari })).json.golf;
+    expect(after.teams_announced).toBe(true);
+    expect(after.my_team_id).toBe(2);
+    expect(after.teams.map((t: { name: string }) => t.name)).toEqual(["Slicerne", "Hookerne"]);
+    // Lag-id er stabil når Fredrik flytter folk og endrer navn.
+    await app.call("POST", "/golf/admin/teams", { token: host, body: { teams: [{ id: 2, name: "Nye", guest_ids: [kariId, olaId] }] } });
+    const moved = (await app.call("GET", "/golf", { token: ola })).json.golf;
+    expect(moved.my_team_id).toBe(2);
+    expect(moved.teams).toHaveLength(1);
+    // Kan skjules igjen etter en test.
+    await app.call("POST", "/golf/admin/announce", { token: host, body: { what: "teams", on: false } });
+    expect((await app.call("GET", "/golf", { token: ola })).json.golf.teams).toBeUndefined();
+    // Melder verten av en spiller, forsvinner han fra laget.
+    await app.call("DELETE", `/golf/admin/invitees/${olaId}`, { token: host });
+    const admin = (await app.call("GET", "/golf/admin", { token: host })).json;
+    expect(admin.teams[0].players.map((p: { id: number }) => p.id)).toEqual([kariId]);
+  });
+
+  it("banen avsløres for seg når Fredrik utløser det", async () => {
+    const host = await app.login(HOST);
+    const { ola } = await twoPlayers(host);
+    expect((await app.call("POST", "/golf/admin/announce", { token: host, body: { what: "course" } })).status).toBe(400);
+    await app.call("POST", "/golf/admin/info", { token: host, body: { course: "Hemmelig bane" } });
+    const hidden = (await app.call("GET", "/golf", { token: ola })).json.golf;
+    expect(hidden.course).toBeUndefined();
+    expect(hidden.course_revealed).toBe(false);
+    const r = await app.call("POST", "/golf/admin/announce", { token: host, body: { what: "course" } });
+    expect(r.json.info).toMatchObject({ course_revealed: true, teams_announced: false });
+    const shown = (await app.call("GET", "/golf", { token: ola })).json.golf;
+    expect(shown).toMatchObject({ course: "Hemmelig bane", course_revealed: true });
+    expect(shown.teams).toBeUndefined();
+    // Gjester som ikke er med ser fortsatt ingenting.
+    const extra = extraGuests(1)[0];
+    expect((await app.call("GET", "/golf", { token: await app.login(extra.code) })).status).toBe(404);
   });
 });
