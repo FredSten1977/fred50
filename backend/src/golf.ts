@@ -8,9 +8,9 @@ import { type Ctx, type GuestRow, type Route, HttpError, body, now, photoUrl, re
  */
 export const GOLF_SEATS = 16;
 
-const INFO_FIELDS = ["title", "when_text", "meet_text", "invite_text", "deadline", "course", "bus_text", "program"] as const;
+const INFO_FIELDS = ["title", "when_text", "meet_text", "invite_text", "deadline", "cost_text", "greenfee", "course", "bus_text", "program"] as const;
 /** Må ha innhold. Resten kan stå tomme. */
-const REQUIRED: readonly string[] = ["title", "when_text", "meet_text", "invite_text"];
+const REQUIRED: readonly string[] = ["title", "when_text", "meet_text", "invite_text", "cost_text"];
 type InfoField = (typeof INFO_FIELDS)[number];
 type GolfInfo = Record<InfoField, string> & { reveal_details: number; updated_at: string };
 type InviteRow = { guest_id: number; status: string; created_at: string; invited_at: string | null; responded_at: string | null };
@@ -24,6 +24,8 @@ const MAX_LEN: Record<InfoField, number> = {
   bus_text: 2000,
   program: 4000,
   deadline: 200,
+  cost_text: 500,
+  greenfee: 100,
 };
 
 const notFound = () => new HttpError(404, "Fant ikke siden");
@@ -65,6 +67,8 @@ async function guestView(ctx: Ctx, inv: InviteRow) {
     meet_text: i.meet_text,
     invite_text: i.invite_text,
     deadline: i.deadline,
+    cost_text: i.cost_text,
+    greenfee: i.greenfee,
   };
   if (inv.status !== "accepted") return base;
   const details = i.reveal_details ? { course: i.course, bus_text: i.bus_text, program: i.program } : {};

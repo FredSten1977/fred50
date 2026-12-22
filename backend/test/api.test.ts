@@ -720,6 +720,8 @@ describe("golf-repair (hemmelig)", () => {
     const inv = await app.call("GET", "/golf", { token: ola });
     expect(inv.json.golf).toMatchObject({ status: "invited", meet_text: "Oppmøte kl. 11:30 i Marstranderveien 18", seats: 16 });
     expect(inv.json.golf.players).toBeUndefined();
+    // Det de betaler selv står i invitasjonen, før de sier bindende ja.
+    expect(inv.json.golf.cost_text).toBe("Greenfee og drikke på bussen betaler du selv.");
     expect((await app.call("GET", "/golf", { token: kari })).status).toBe(404);
   });
 
@@ -776,7 +778,7 @@ describe("golf-repair (hemmelig)", () => {
   it("verten kan endre teksten, men ikke tømme det som må stå der", async () => {
     const host = await app.login(HOST);
     expect((await app.call("POST", "/golf/admin/info", { token: host, body: { meet_text: " " } })).status).toBe(400);
-    const r = await app.call("POST", "/golf/admin/info", { token: host, body: { deadline: "Svar innen 1. mars" } });
-    expect(r.json.info).toMatchObject({ deadline: "Svar innen 1. mars", reveal_details: false, title: "Golf-repair" });
+    const r = await app.call("POST", "/golf/admin/info", { token: host, body: { deadline: "Svar innen 1. mars", greenfee: "ca. 800 kr" } });
+    expect(r.json.info).toMatchObject({ deadline: "Svar innen 1. mars", greenfee: "ca. 800 kr", reveal_details: false, title: "Golf-repair" });
   });
 });
