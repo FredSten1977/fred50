@@ -429,7 +429,11 @@ export function renderMemoryBook(book: MemoryBook, mediaBase: string): string {
         });
         const keys = [d.media_key, d.photo_key, ...(Array.isArray(d.media) ? (d.media as Row[]).map((m) => m.media_key) : [])];
         return `<article class="card archived">
-          <h3>${esc(SOURCE[String(a.source)] ?? a.source)} ${esc(EVENT[String(a.event)] ?? a.event)}</h3>
+          <h3>${
+            a.source === "greetings" && a.event === "replaced"
+              ? "Tidligere versjon av hilsenen"
+              : `${esc(SOURCE[String(a.source)] ?? a.source)} ${esc(EVENT[String(a.event)] ?? a.event)}`
+          }</h3>
           ${meta(owner != null ? who(owner) : "", when(a.archived_at))}
           ${fields.length ? `<ul class="facts">${fields.join("")}</ul>` : ""}${gallery(keys)}</article>`;
       }),
@@ -476,6 +480,7 @@ export function renderMemoryBook(book: MemoryBook, mediaBase: string): string {
   .media img { aspect-ratio: auto; }
   .comments, .list, .facts { margin: 8px 0 0; padding-left: 18px; }
   .comments li, .list li, .facts li { margin: 4px 0; }
+  .facts li { white-space: pre-wrap; }
   .list .meta { display: inline; }
   footer { text-align: center; color: var(--muted); font-size: 13px; padding: 20px; }
 </style>
@@ -489,7 +494,7 @@ export function renderMemoryBook(book: MemoryBook, mediaBase: string): string {
 <main>
 ${sections.map((s) => `<section id="${s.id}"><h2>${esc(s.title)}</h2>${s.html}</section>`).join("\n")}
 </main>
-<footer>${book.media.length} bilder og videoer</footer>
+<footer>${book.media.length === 1 ? "1 bilde eller video" : `${book.media.length} bilder og videoer`}</footer>
 </body>
 </html>`;
 }
