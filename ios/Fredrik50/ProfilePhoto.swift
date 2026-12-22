@@ -137,3 +137,86 @@ extension UIImage {
         }
     }
 }
+
+/// Spørsmålet om profilbilde som gjester uten bilde får én gang, rett etter innlogging.
+/// «Velg bilde» åpner bildevelgeren og laster opp med en gang; «Senere» lukker.
+/// Kortet på Hjem og kameraikonet på egen avatar står der fortsatt etterpå.
+struct PhotoPromptSheet: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var item: PhotosPickerItem?
+    @State private var busy = false
+    @State private var error: String?
+
+    var body: some View {
+        let me = store.guest
+        VStack(spacing: 16) {
+            GuestAvatar(name: me?.name ?? "", photoUrl: me?.photoUrl, size: 96, zoomable: false)
+                .overlay { if busy { ProgressView().tint(Theme.cream).frame(width: 96, height: 96).background(.black.opacity(0.35), in: Circle()) } }
+                .overlay(alignment: .bottomTrailing) { CameraBadge(size: 30).offset(x: 4, y: 4) }
+                .padding(.top, 8)
+            Text("Legg til et bilde av deg")
+                .font(Theme.title(24).weight(.semibold))
+                .multilineTextAlignment(.center)
+            Text("Så de andre gjestene ser hvem du er. Bildet vises i gjestelisten og ved navnet ditt i Wall og Minner.")
+                .font(.system(size: 15)).foregroundStyle(Theme.muted)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            PhotosPicker(selection: $item, matching: .images) {
+                Label(busy ? "Laster opp …" : "Velg bilde", systemImage: "camera.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(RaisedButton(color: Theme.red))
+            .disabled(busy)
+            if let error {
+                Text(error).font(.system(size: 13)).foregroundStyle(Theme.red)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            }
+            Button("Senere") { dismiss() }
+                .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.muted)
+                .disabled(busy)
+            Text("Du kan alltid trykke på bildet ditt øverst på Hjem.")
+                .font(.system(size: 12)).foregroundStyle(Theme.muted)
+            Spacer(minLength: 0)
+        }
+        .padding(24)
+        .foregroundStyle(Theme.ink)
+        .background(Theme.cream.ignoresSafeArea())
+        .presentationDetents([.medium, .large])
+        .onChange(of: item) {
+            guard let item else { return }
+            busy = true
+            error = nil
+            Task {
+                do {
+                    let picked = try await MediaLoader.loadProfilePhoto(item)
+                    if await store.setPhoto(picked) {
+                        busy = false
+                        dismiss()
+                        return
+                    }
+                    error = store.error; store.error = nil
+                } catch {
+                    self.error = error.localizedDescription
+                }
+                self.item = nil
+                busy = false
+            }
+        }
+    }
+}
+
+/// Lite kameramerke som viser at man kan trykke på avataren for å legge inn eller bytte bilde.
+struct CameraBadge: View {
+    var size: CGFloat = 22
+    var body: some View {
+        Image(systemName: "camera.fill")
+            .font(.system(size: size * 0.5, weight: .semibold))
+            .foregroundStyle(Theme.cream)
+            .frame(width: size, height: size)
+            .background(Theme.red, in: Circle())
+            .overlay(Circle().stroke(Theme.cream, lineWidth: 2))
+            .accessibilityHidden(true)
+    }
+}
