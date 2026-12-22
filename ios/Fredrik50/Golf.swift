@@ -1,0 +1,380 @@
+import SwiftUI
+
+// Golf-repair dagen etter festen. Hemmelig: serveren svarer 404 på /golf for alle som ikke
+// er invitert, så appen viser ingenting for dem. Inviterte får et kort på Hjem; Golf-fanen
+// kommer først når de har sagt bindende ja. Verten styrer alt fra Vert › Golf-repair.
+
+struct GolfPlayer: Decodable, Identifiable, Equatable {
+    let id: Int
+    let name: String
+    let photoUrl: String?
+}
+
+/// Det gjesten får se. course, busText og program kommer bare når Fredrik har valgt å vise dem.
+struct GolfState: Decodable, Equatable {
+    let status: String          // invited | accepted
+    let seats: Int
+    let seatsTaken: Int
+    let title: String
+    let whenText: String
+    let meetText: String
+    let inviteText: String
+    let deadline: String
+    var course: String?
+    var busText: String?
+    var program: String?
+    var players: [GolfPlayer]?
+    var isAccepted: Bool { status == "accepted" }
+}
+
+struct GolfInfo: Decodable, Equatable {
+    var title: String
+    var whenText: String
+    var meetText: String
+    var inviteText: String
+    var deadline: String
+    var course: String
+    var busText: String
+    var program: String
+    var revealDetails: Bool
+}
+
+struct GolfInvite: Decodable, Identifiable, Equatable {
+    let guestId: Int
+    let name: String
+    let photoUrl: String?
+    let status: String          // selected | invited | accepted | declined
+    var id: Int { guestId }
+}
+
+struct GolfAdmin: Decodable, Equatable {
+    struct Counts: Decodable, Equatable { let selected, invited, accepted, declined: Int }
+    let info: GolfInfo
+    let seats: Int
+    let counts: Counts
+    let invites: [GolfInvite]
+}
+
+extension Store {
+    /// nil når gjesten ikke er invitert (serveren svarer 404) eller har takket nei.
+    func loadGolf() async {
+        struct R: Decodable { let golf: GolfState }
+        do {
+            golf = (try await API.shared.request("GET", "/golf") as R).golf
+        } catch APIError.server, APIError.status(404) {
+            golf = nil
+        } catch {}
+        if golf?.isAccepted != true, selectedTab == .golf { selectedTab = .home }
+    }
+
+    /// Bindende ja eller nei. Ja åpner Golf-fanen.
+    func respondGolf(accept: Bool) async -> Bool {
+        struct R: Decodable { let golf: GolfState? }
+        return await run {
+            var body: [String: Any] = ["answer": accept ? "accept" : "decline"]
+            if accept { body["binding_confirmed"] = true }
+            golf = (try await API.shared.request("POST", "/golf/respond", body: body) as R).golf
+            if golf?.isAccepted == true { selectedTab = .golf }
+        }
+    }
+
+    // MARK: Verten
+
+    func loadGolfAdmin() async {
+        await run { golfAdmin = try await API.shared.request("GET", "/golf/admin") }
+    }
+
+    func saveGolfInfo(_ i: GolfInfo) async -> Bool {
+        await run {
+            golfAdmin = try await API.shared.request("POST", "/golf/admin/info", body: [
+                "title": i.title, "when_text": i.whenText, "meet_text": i.meetText, "invite_text": i.inviteText,
+                "deadline": i.deadline, "course": i.course, "bus_text": i.busText, "program": i.program,
+                "reveal_details": i.revealDetails,
+            ])
+        }
+    }
+
+    func selectGolfGuest(_ id: Int) async {
+        await run { golfAdmin = try await API.shared.request("POST", "/golf/admin/invitees", body: ["guest_ids": [id]]) }
+    }
+
+    func removeGolfGuest(_ id: Int) async {
+        await run { golfAdmin = try await API.shared.request("DELETE", "/golf/admin/invitees/\(id)") }
+    }
+
+    func sendGolfInvites() async -> Int? {
+        struct R: Decodable { let sent: Int }
+        var sent: Int?
+        await run {
+            sent = (try await API.shared.request("POST", "/golf/admin/send") as R).sent
+            golfAdmin = try await API.shared.request("GET", "/golf/admin")
+        }
+        return sent
+    }
+}
+
+// MARK: - Invitasjonen på Hjem
+
+/// Vises øverst på Hjem for den som har fått invitasjonen, men ikke svart.
+struct GolfInviteCard: View {
+    @EnvironmentObject var store: Store
+    @State private var open = false
+
+    var body: some View {
+        if let g = store.golf, !g.isAccepted {
+            Button { open = true } label: {
+                HStack(spacing: 14) {
+                    Text("🤫").font(.system(size: 34))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Personlig invitasjon").font(Theme.title(20).weight(.semibold))
+                        Text("Bare til deg, fra Fredrik. Trykk for å åpne.").font(.system(size: 14)).opacity(0.85)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                }
+                .redCard()
+            }
+            .buttonStyle(.plain)
+            .sheet(isPresented: $open) { GolfInviteView(golf: g) }
+        }
+    }
+}
+
+struct GolfInviteView: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let golf: GolfState
+    @State private var confirmYes = false
+    @State private var confirmNo = false
+
+    var body: some View {
+        Screen(title: golf.title, eyebrow: "Hemmelig invitasjon") {
+            VStack(alignment: .leading, spacing: 10) {
+                Label(golf.whenText, systemImage: "calendar")
+                Label(golf.meetText, systemImage: "mappin.and.ellipse")
+                if !golf.deadline.isEmpty { Label(golf.deadline, systemImage: "hourglass") }
+            }
+            .font(.system(size: 16, weight: .semibold))
+            .oliveCard()
+
+            Text(golf.inviteText).font(.system(size: 16)).card()
+
+            Text("Påmeldingen er bindende. \(max(golf.seats - golf.seatsTaken, 0)) av \(golf.seats) plasser er ledige.")
+                .font(.system(size: 14)).foregroundStyle(Theme.muted)
+
+            Button("Jeg er med!") { confirmYes = true }
+                .buttonStyle(PrimaryButton(color: Theme.red))
+                .disabled(golf.seatsTaken >= golf.seats)
+            Button("Nei takk") { confirmNo = true }
+                .buttonStyle(OutlineButton())
+        }
+        .confirmationDialog("Bindende påmelding", isPresented: $confirmYes, titleVisibility: .visible) {
+            Button("Ja, meld meg på") {
+                Task { if await store.respondGolf(accept: true) { dismiss() } }
+            }
+        } message: {
+            Text("Du kan ikke melde deg av selv etterpå. Fredrik bestiller buss og plass til deg.")
+        }
+        .confirmationDialog("Takke nei?", isPresented: $confirmNo, titleVisibility: .visible) {
+            Button("Takk nei", role: .destructive) {
+                Task { if await store.respondGolf(accept: false) { dismiss() } }
+            }
+        } message: {
+            Text("Invitasjonen forsvinner, og plassen går til en annen.")
+        }
+    }
+}
+
+// MARK: - Golf-fanen
+
+struct GolfView: View {
+    @EnvironmentObject var store: Store
+
+    var body: some View {
+        Screen(title: store.golf?.title ?? "Golf-repair", eyebrow: "Hemmelig · bare for laget") {
+            if let g = store.golf {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label(g.whenText, systemImage: "calendar")
+                    Label(g.meetText, systemImage: "mappin.and.ellipse")
+                }
+                .font(.system(size: 16, weight: .semibold))
+                .oliveCard()
+
+                Text(g.inviteText).font(.system(size: 16)).card()
+
+                detail("Golfbane", g.course, "flag")
+                detail("Buss", g.busText, "bus")
+                detail("Program", g.program, "list.bullet")
+
+                if let players = g.players {
+                    Heading(text: "Med på laget (\(players.count) av \(g.seats))", size: 20)
+                    ForEach(players) { p in
+                        HStack(spacing: 12) {
+                            GuestAvatar(name: p.name, photoUrl: p.photoUrl, size: 40)
+                            Text(p.name).font(.system(size: 16, weight: .semibold))
+                            Spacer()
+                        }
+                        .card()
+                    }
+                }
+
+                Text("Hold det hemmelig for de andre gjestene. 🤫")
+                    .font(.system(size: 14)).foregroundStyle(Theme.muted)
+            }
+        }
+        .task { await store.loadGolf() }
+        .refreshable { await store.loadGolf() }
+    }
+
+    @ViewBuilder
+    private func detail(_ title: String, _ text: String?, _ icon: String) -> some View {
+        if let text, !text.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Label(title, systemImage: icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.brown)
+                Text(text).font(.system(size: 16))
+            }
+            .card()
+        }
+    }
+}
+
+// MARK: - Verten: Golf-repair
+
+struct GolfAdminView: View {
+    @EnvironmentObject var store: Store
+    @State private var info: GolfInfo?
+    @State private var saved = false
+    @State private var confirmSend = false
+    @State private var sentCount: Int?
+    @State private var removing: GolfInvite?
+
+    var body: some View {
+        Screen(title: "Golf-repair", eyebrow: "Hemmelig · bare for Fredrik") {
+            if let a = store.golfAdmin {
+                Text("\(a.counts.accepted) av \(a.seats) har sagt ja · \(a.counts.invited) har ikke svart · \(a.counts.declined) takket nei")
+                    .font(.system(size: 14, weight: .semibold))
+
+                invitedSection(a)
+                selectSection(a)
+                infoSection
+            } else {
+                ProgressView().frame(maxWidth: .infinity)
+            }
+        }
+        .task {
+            await store.loadGuests()
+            await store.loadGolfAdmin()
+            info = store.golfAdmin?.info
+        }
+        .refreshable { await store.loadGolfAdmin() }
+        .confirmationDialog("Sende invitasjonen?", isPresented: $confirmSend, titleVisibility: .visible) {
+            Button("Send til \(store.golfAdmin?.counts.selected ?? 0) valgte") {
+                Task { sentCount = await store.sendGolfInvites() }
+            }
+        } message: {
+            Text("Bare de valgte får et varsel («Hemmelig invitasjon») og ser invitasjonen. Ingen andre merker noe.")
+        }
+        .confirmationDialog("Fjerne \(removing?.name ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                            titleVisibility: .visible) {
+            Button("Fjern", role: .destructive) {
+                if let r = removing { Task { await store.removeGolfGuest(r.guestId) } }
+            }
+        } message: {
+            Text(removing?.status == "accepted" ? "Han har sagt ja. Golf-fanen forsvinner for ham, og plassen blir ledig." : "Invitasjonen forsvinner for ham.")
+        }
+    }
+
+    // Valgte og inviterte, med status.
+    @ViewBuilder
+    private func invitedSection(_ a: GolfAdmin) -> some View {
+        if !a.invites.isEmpty {
+            Heading(text: "Invitert", size: 20)
+            ForEach(a.invites) { inv in
+                HStack(spacing: 12) {
+                    GuestAvatar(name: inv.name, photoUrl: inv.photoUrl, size: 36, zoomable: false)
+                    VStack(alignment: .leading) {
+                        Text(inv.name).font(.system(size: 15, weight: .semibold))
+                        Text(label(inv.status)).font(.system(size: 13)).foregroundStyle(inv.status == "accepted" ? Theme.red : Theme.muted)
+                    }
+                    Spacer()
+                    Button { removing = inv } label: { Image(systemName: "xmark.circle").font(.system(size: 20)) }
+                        .foregroundStyle(Theme.muted)
+                }
+                .card()
+            }
+            if a.counts.selected > 0 {
+                Button("Send invitasjon til \(a.counts.selected) valgte") { confirmSend = true }
+                    .buttonStyle(PrimaryButton(color: Theme.red))
+            }
+            if let sentCount {
+                Text("Sendt til \(sentCount). Du får et varsel når de svarer.").font(.system(size: 14)).foregroundStyle(Theme.muted)
+            }
+        }
+    }
+
+    // Gjester som ikke er valgt ennå.
+    @ViewBuilder
+    private func selectSection(_ a: GolfAdmin) -> some View {
+        let taken = Set(a.invites.map(\.guestId))
+        let rest = store.guests.filter { !$0.isHost && !taken.contains($0.id) }
+        Heading(text: "Velg gjester", size: 20)
+        Text("Trykk på en gjest for å velge ham. Ingenting sendes før du trykker «Send invitasjon».")
+            .font(.system(size: 14)).foregroundStyle(Theme.muted)
+        ForEach(rest) { g in
+            Button { Task { await store.selectGolfGuest(g.id) } } label: {
+                HStack(spacing: 12) {
+                    GuestAvatar(name: g.name, photoUrl: g.photoUrl, size: 36, zoomable: false)
+                    Text(g.name).font(.system(size: 15, weight: .semibold))
+                    Spacer()
+                    Image(systemName: "plus.circle").font(.system(size: 20)).foregroundStyle(Theme.red)
+                }
+                .foregroundStyle(Theme.ink)
+                .card()
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    @ViewBuilder
+    private var infoSection: some View {
+        if let binding = Binding($info) {
+            Heading(text: "Invitasjonen", size: 20)
+            field("Tittel", binding.title)
+            field("Når", binding.whenText)
+            field("Oppmøte", binding.meetText)
+            field("Invitasjonstekst", binding.inviteText, lines: 4...10)
+            field("Svarfrist (valgfri)", binding.deadline)
+            Heading(text: "Dine notater", size: 20)
+            Text("Bane, buss og program er skjult for gjestene til du slår på bryteren under.")
+                .font(.system(size: 14)).foregroundStyle(Theme.muted)
+            field("Golfbane", binding.course, lines: 1...4)
+            field("Buss", binding.busText, lines: 2...6)
+            field("Program", binding.program, lines: 3...10)
+            Toggle("Vis bane, buss og program for de som har sagt ja", isOn: binding.revealDetails).tint(Theme.red)
+            Button(saved ? "Lagret" : "Lagre") {
+                Task {
+                    if let info, await store.saveGolfInfo(info) { saved = true; hideKeyboard() }
+                }
+            }
+            .buttonStyle(PrimaryButton())
+            .onChange(of: info) { saved = false }
+        }
+    }
+
+    private func field(_ title: String, _ text: Binding<String>, lines: ClosedRange<Int> = 1...3) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.brown)
+            TextField(title, text: text, prompt: fieldPrompt(title), axis: .vertical).lineLimit(lines).field()
+        }
+    }
+
+    private func label(_ status: String) -> String {
+        switch status {
+        case "selected": return "Valgt, ikke sendt"
+        case "invited": return "Invitert, har ikke svart"
+        case "accepted": return "Er med ⛳️"
+        case "declined": return "Takket nei"
+        default: return status
+        }
+    }
+}
