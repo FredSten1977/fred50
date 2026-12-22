@@ -2,6 +2,7 @@
 
 import { hostIds, sendPush } from "./push";
 import { reconcileIfDue, syncPlaylists } from "./playlists";
+import { deleteUnused } from "./minnebok";
 import { mediaRef } from "./social";
 import { getTrack } from "./spotify";
 import { type Ctx, type GuestRow, type Route, HttpError, body, newToken, now, publicGuest, rateLimit, requireHost, requireMe, text } from "./util";
@@ -351,12 +352,12 @@ async function setPhoto(ctx: Ctx, guest: GuestRow, mediaKey: unknown): Promise<G
     .first();
   if (used) throw new HttpError(400, "Bildet er allerede i bruk. Last det opp på nytt.");
   const g = await ctx.env.DB.prepare("UPDATE guests SET photo_key = ? WHERE id = ? RETURNING *").bind(media.key, guest.id).first<GuestRow>();
-  if (guest.photo_key) await ctx.env.MEDIA.delete(guest.photo_key);
+  if (guest.photo_key) await deleteUnused(ctx, [guest.photo_key]);
   return g!;
 }
 
 async function clearPhoto(ctx: Ctx, guest: GuestRow): Promise<GuestRow> {
   const g = await ctx.env.DB.prepare("UPDATE guests SET photo_key = NULL WHERE id = ? RETURNING *").bind(guest.id).first<GuestRow>();
-  if (guest.photo_key) await ctx.env.MEDIA.delete(guest.photo_key);
+  if (guest.photo_key) await deleteUnused(ctx, [guest.photo_key]);
   return g!;
 }

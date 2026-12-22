@@ -1,3 +1,4 @@
+import { deleteUnused } from "./minnebok";
 import { sendPush } from "./push";
 import { mediaRef } from "./social";
 import { type Ctx, type Route, HttpError, body, now, photoUrl, requireHost, text } from "./util";
@@ -140,7 +141,7 @@ export const golfDischargeRoutes: Route[] = [
       )
         .bind(team, media.key, now())
         .run();
-      if (old) await ctx.env.MEDIA.delete(old);
+      if (old) await deleteUnused(ctx, [old]);
       return adminDischarges(ctx);
     },
   ],
@@ -151,7 +152,7 @@ export const golfDischargeRoutes: Route[] = [
       requireHost(ctx);
       const team = Number(ctx.params.team);
       const old = await ctx.env.DB.prepare("DELETE FROM golf_team_photos WHERE team_id = ? RETURNING photo_key").bind(team).first<string>("photo_key");
-      if (old) await ctx.env.MEDIA.delete(old);
+      if (old) await deleteUnused(ctx, [old]);
       return adminDischarges(ctx);
     },
   ],
