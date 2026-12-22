@@ -475,7 +475,7 @@ export const golfRoutes: Route[] = [
       await ctx.env.DB.prepare(`UPDATE golf_info SET ${col} = ?, updated_at = ? WHERE id = 1`).bind(on ? 1 : 0, now()).run();
       if (on && !was) {
         const ids = (await ctx.env.DB.prepare("SELECT guest_id FROM golf_invites WHERE status = 'accepted'").all<{ guest_id: number }>()).results.map((x) => x.guest_id);
-        const alert = b.what === "teams" ? { title: "Lagene er klare! ⛳️", body: "Se hvem du spiller med." } : { title: "Banen er avslørt! 🏌️", body: "Se hvor vi skal." };
+        const alert = b.what === "teams" ? { title: "Behandlingsteamene er klare 🩺", body: "Se hvem du blir behandlet sammen med." } : { title: "Behandlingsstedet er avslørt 🚑", body: "Se hvor behandlingen foregår." };
         ctx.waitUntil(sendPush(ctx.env, ids, alert, { important: true, data: { tab: "golf" } }));
       }
       return adminView(ctx);
@@ -498,7 +498,7 @@ export const golfRoutes: Route[] = [
       await ctx.env.DB.prepare("UPDATE golf_invites SET status = 'invited', invited_at = ? WHERE status = 'selected'").bind(ts).run();
       // Nøytral tekst, så låseskjermen ikke røper noe for andre som ser telefonen.
       ctx.waitUntil(
-        sendPush(ctx.env, ids, { title: "Du er utvalgt 🤫", body: "Åpne appen." }, { data: { tab: "golf" } }),
+        sendPush(ctx.env, ids, { title: "Du er innkalt 🩺", body: "Dr. Fredrik har en time til deg. Åpne appen." }, { data: { tab: "golf" } }),
       );
       return { sent: ids.length, ...(await adminView(ctx)) };
     },
