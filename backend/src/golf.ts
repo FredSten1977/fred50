@@ -1,3 +1,4 @@
+import { guestDischarges } from "./golf_discharge";
 import { hostIds, sendPush } from "./push";
 import { type Ctx, type GuestRow, type Route, HttpError, body, now, photoUrl, requireHost, requireMe, text } from "./util";
 
@@ -115,6 +116,7 @@ async function guestView(ctx: Ctx, inv: InviteRow) {
     teams_announced: !!i.teams_announced,
     course_revealed: !!i.course_revealed,
     players: await players(ctx),
+    ...(await guestDischarges(ctx)),
   };
 }
 
