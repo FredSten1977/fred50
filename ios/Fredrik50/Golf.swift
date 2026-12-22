@@ -20,7 +20,16 @@ struct GolfPlayer: Decodable, Identifiable, Equatable {
     var journal: GolfJournal?
 }
 
-/// Det gjesten får se. course, busText og program kommer bare når Fredrik har valgt å vise dem.
+/// Et lag Fredrik har satt. id er lagnummeret (1–8) og endres ikke når folk flyttes.
+struct GolfTeam: Decodable, Identifiable, Equatable {
+    let id: Int
+    let name: String
+    let players: [GolfPlayer]
+    var title: String { name.isEmpty ? "Lag \(id)" : name }
+}
+
+/// Det gjesten får se. busText og program kommer når Fredrik har valgt å vise dem.
+/// Lagene og banen kommer først når Fredrik kunngjør dem på bussen.
 struct GolfState: Decodable, Equatable {
     let status: String          // invited | accepted
     let seats: Int
@@ -38,6 +47,11 @@ struct GolfState: Decodable, Equatable {
     var busText: String?
     var program: String?
     var players: [GolfPlayer]?
+    /// nil til Fredrik kunngjør lagene. Valgfrie, så appen tåler eldre backend.
+    var teams: [GolfTeam]?
+    var myTeamId: Int?
+    var teamsAnnounced: Bool?
+    var courseRevealed: Bool?
     var isAccepted: Bool { status == "accepted" }
 }
 
@@ -53,6 +67,9 @@ struct GolfInfo: Decodable, Equatable {
     var busText: String
     var program: String
     var revealDetails: Bool
+    /// Settes med «Kunngjør», ikke med Lagre. Valgfrie, så appen tåler eldre backend.
+    var teamsAnnounced: Bool?
+    var courseRevealed: Bool?
 }
 
 struct GolfInvite: Decodable, Identifiable, Equatable {
@@ -70,6 +87,7 @@ struct GolfAdmin: Decodable, Equatable {
     let seats: Int
     let counts: Counts
     let invites: [GolfInvite]
+    var teams: [GolfTeam]?
 }
 
 extension Store {
@@ -124,6 +142,22 @@ extension Store {
             golfAdmin = try await API.shared.request("POST", "/golf/admin/journal/\(guestId)", body: [
                 "diagnosis": j.diagnosis, "prognosis": j.prognosis, "treatment": j.treatment,
             ])
+        }
+    }
+
+    /// Lagene Fredrik har satt: lagnummer → (navn, spillere). Erstatter alle lag.
+    func saveGolfTeams(_ teams: [(id: Int, name: String, guestIds: [Int])]) async -> Bool {
+        await run {
+            golfAdmin = try await API.shared.request("POST", "/golf/admin/teams", body: [
+                "teams": teams.map { ["id": $0.id, "name": $0.name, "guest_ids": $0.guestIds] as [String: Any] },
+            ])
+        }
+    }
+
+    /// Kunngjør lagene eller avslør banen («teams» | «course»). on: false skjuler igjen uten varsel.
+    func announceGolf(_ what: String, on: Bool = true) async -> Bool {
+        await run {
+            golfAdmin = try await API.shared.request("POST", "/golf/admin/announce", body: ["what": what, "on": on])
         }
     }
 
@@ -382,15 +416,16 @@ struct GolfView: View {
                     MyGolfJournalCard(player: me)
                 }
 
+                GolfBusReveal(golf: g, myId: store.guest?.id)
+
                 if let players = g.players {
-                    Heading(text: "Laget (\(players.count) av \(g.seats))", size: 20)
+                    Heading(text: "Med på turen (\(players.count) av \(g.seats))", size: 20)
                     Text("Trykk på en pasient for å lese journalen.").font(.system(size: 13)).foregroundStyle(Theme.muted)
                     GolfTeamGrid(players: players)
                 }
 
                 Text(g.inviteText).font(.system(size: 16)).card()
 
-                detail("Golfbane", g.course, "flag")
                 detail("Buss", g.busText, "bus")
                 detail("Program", g.program, "list.bullet")
 
@@ -434,6 +469,7 @@ struct GolfAdminView: View {
                     .font(.system(size: 14, weight: .semibold))
 
                 invitedSection(a)
+                if a.counts.accepted > 0 { GolfBusAdminSection(admin: a) }
                 selectSection(a)
                 infoSection
             } else {
@@ -537,12 +573,12 @@ struct GolfAdminView: View {
             field("Dette betaler de selv", binding.costText, lines: 2...4)
             field("Omtrentlig greenfee (valgfri), f.eks. «ca. 800 kr»", binding.greenfee)
             Heading(text: "Dine notater", size: 20)
-            Text("Bane, buss og program er skjult for gjestene til du slår på bryteren under.")
+            Text("Buss og program er skjult for gjestene til du slår på bryteren under. Banen avslører du selv på bussen, under «På bussen».")
                 .font(.system(size: 14)).foregroundStyle(Theme.muted)
             field("Golfbane", binding.course, lines: 1...4)
             field("Buss", binding.busText, lines: 2...6)
             field("Program", binding.program, lines: 3...10)
-            Toggle("Vis bane, buss og program for de som har sagt ja", isOn: binding.revealDetails).tint(Theme.red)
+            Toggle("Vis buss og program for de som har sagt ja", isOn: binding.revealDetails).tint(Theme.red)
             Button(saved ? "Lagret" : "Lagre") {
                 Task {
                     if let info, await store.saveGolfInfo(info) { saved = true; hideKeyboard() }
@@ -567,6 +603,229 @@ struct GolfAdminView: View {
         case "accepted": return "Er med ⛳️"
         case "declined": return "Takket nei"
         default: return status
+        }
+    }
+}
+
+// MARK: - Lag og bane på bussen
+
+/// Det deltakerne ser: lagene og banen når Fredrik har kunngjort dem, ellers en teaser.
+struct GolfBusReveal: View {
+    let golf: GolfState
+    let myId: Int?
+
+    var body: some View {
+        if let course = golf.course, !course.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("Banen", systemImage: "flag.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.red)
+                Text(course).font(Theme.title(24).weight(.bold))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .card()
+        }
+
+        if let teams = golf.teams, !teams.isEmpty {
+            Heading(text: "Lagene", size: 20)
+            ForEach(teams) { team in
+                let mine = team.id == golf.myTeamId
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text(team.title).font(.system(size: 17, weight: .bold))
+                        Spacer()
+                        if mine {
+                            Text("Ditt lag").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                                .padding(.horizontal, 8).padding(.vertical, 3).background(Capsule().fill(Theme.red))
+                        }
+                    }
+                    HStack(spacing: 12) {
+                        ForEach(team.players) { p in
+                            VStack(spacing: 4) {
+                                GuestAvatar(name: p.name, photoUrl: p.photoUrl, size: 52, zoomable: false)
+                                Text(p.id == myId ? "Deg" : (p.name.components(separatedBy: " ").first ?? p.name))
+                                    .font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                            }
+                            .frame(maxWidth: 70)
+                        }
+                    }
+                }
+                .card()
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(mine ? Theme.red : .clear, lineWidth: 2))
+            }
+        }
+
+        let waitingTeams = golf.teamsAnnounced != true
+        let waitingCourse = golf.courseRevealed != true
+        if waitingTeams || waitingCourse {
+            let what = waitingTeams && waitingCourse ? "Lagene og banen" : waitingTeams ? "Lagene" : "Banen"
+            Label("\(what) kunngjøres på bussen. 🚌", systemImage: "lock.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.brown)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .card()
+        }
+    }
+}
+
+/// Vertens del: sett lagene, og kunngjør lag og bane på bussen.
+struct GolfBusAdminSection: View {
+    @EnvironmentObject var store: Store
+    let admin: GolfAdmin
+    @State private var editing = false
+    @State private var confirm: String?
+
+    private var teamsAnnounced: Bool { admin.info.teamsAnnounced == true }
+    private var courseRevealed: Bool { admin.info.courseRevealed == true }
+    private var teams: [GolfTeam] { (admin.teams ?? []).filter { !$0.players.isEmpty } }
+
+    var body: some View {
+        Heading(text: "På bussen", size: 20)
+        Text("Lagene og banen er skjult for deltakerne til du kunngjør dem her. Bare de som har sagt ja får et varsel.")
+            .font(.system(size: 14)).foregroundStyle(Theme.muted)
+
+        VStack(alignment: .leading, spacing: 8) {
+            if teams.isEmpty {
+                Text("Ingen lag ennå.").font(.system(size: 15)).foregroundStyle(Theme.muted)
+            }
+            ForEach(teams) { t in
+                Text("\(t.title): \(t.players.map { $0.name.components(separatedBy: " ").first ?? $0.name }.joined(separator: ", "))")
+                    .font(.system(size: 15))
+            }
+            Button(teams.isEmpty ? "Sett lagene" : "Endre lagene") { editing = true }
+                .buttonStyle(OutlineButton())
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+
+        announceRow(what: "teams", done: teamsAnnounced, doLabel: "Kunngjør lagene", doneLabel: "Lagene er kunngjort ✓", ready: !teams.isEmpty,
+                    missing: "Sett lagene først.")
+        announceRow(what: "course", done: courseRevealed, doLabel: "Avslør banen", doneLabel: "Banen er avslørt ✓", ready: !admin.info.course.trimmingCharacters(in: .whitespaces).isEmpty,
+                    missing: "Skriv inn banen under «Dine notater» først.")
+
+        Color.clear.frame(height: 0)
+            .sheet(isPresented: $editing) { GolfTeamsEditor(admin: admin).environmentObject(store) }
+            .confirmationDialog(confirm == "teams" ? "Kunngjøre lagene nå?" : "Avsløre banen nå?",
+                                isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), titleVisibility: .visible) {
+                Button(confirm == "teams" ? "Kunngjør lagene" : "Avslør banen") {
+                    if let c = confirm { Task { _ = await store.announceGolf(c) } }
+                }
+            } message: {
+                Text("Alle som har sagt ja ser det med en gang og får et varsel.")
+            }
+    }
+
+    @ViewBuilder
+    private func announceRow(what: String, done: Bool, doLabel: String, doneLabel: String, ready: Bool, missing: String) -> some View {
+        if done {
+            HStack {
+                Text(doneLabel).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.red)
+                Spacer()
+                Button("Skjul igjen") { Task { _ = await store.announceGolf(what, on: false) } }
+                    .font(.system(size: 14)).foregroundStyle(Theme.muted)
+            }
+            .card()
+        } else {
+            Button(doLabel) { confirm = what }
+                .buttonStyle(PrimaryButton(color: Theme.red))
+                .disabled(!ready)
+            if !ready { Text(missing).font(.system(size: 13)).foregroundStyle(Theme.muted) }
+        }
+    }
+}
+
+/// Fredrik setter lagene selv: antall lag, navn, og hvem som spiller på hvilket lag.
+struct GolfTeamsEditor: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let admin: GolfAdmin
+    @State private var count = 4
+    @State private var names: [Int: String] = [:]
+    @State private var teamOf: [Int: Int] = [:]
+    @State private var loaded = false
+
+    struct Person: Identifiable { let id: Int; let name: String; let photoUrl: String? }
+
+    /// De som kan stå på et lag: de som har sagt ja, og Fredrik selv.
+    private var people: [Person] {
+        var list = admin.invites.filter { $0.status == "accepted" }.map { Person(id: $0.guestId, name: $0.name, photoUrl: $0.photoUrl) }
+        if let host = store.guests.first(where: { $0.isHost }) ?? (store.guest?.isHost == true ? store.guest : nil) {
+            list.insert(Person(id: host.id, name: host.name, photoUrl: host.photoUrl), at: 0)
+        }
+        return list
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Stepper("Antall lag: \(count)", value: $count, in: 1...8)
+                }
+                ForEach(1...count, id: \.self) { n in
+                    Section {
+                        TextField("Navn på lag \(n) (valgfritt)", text: Binding(get: { names[n] ?? "" }, set: { names[n] = $0 }))
+                        let members = people.filter { teamOf[$0.id] == n }
+                        if members.isEmpty {
+                            Text("Ingen spillere ennå").foregroundStyle(Theme.muted)
+                        }
+                        ForEach(members) { p in row(p) }
+                    } header: {
+                        Text("Lag \(n)")
+                    }
+                }
+                let rest = people.filter { teamOf[$0.id].map { $0 > count } ?? true }
+                if !rest.isEmpty {
+                    Section("Uten lag") {
+                        ForEach(rest) { p in row(p) }
+                    }
+                }
+            }
+            .navigationTitle("Lagene")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Avbryt") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Lagre") {
+                        Task {
+                            let all = people
+                            let teams: [(id: Int, name: String, guestIds: [Int])] = (1...count).map { n in
+                                (id: n, name: (names[n] ?? "").trimmingCharacters(in: .whitespaces),
+                                 guestIds: all.filter { teamOf[$0.id] == n }.map { $0.id })
+                            }
+                            if await store.saveGolfTeams(teams) { dismiss() }
+                        }
+                    }
+                }
+            }
+            .onAppear {
+                guard !loaded else { return }
+                loaded = true
+                let existing = admin.teams ?? []
+                if let maxId = existing.map(\.id).max() { count = maxId }
+                for t in existing {
+                    names[t.id] = t.name
+                    for p in t.players { teamOf[p.id] = t.id }
+                }
+            }
+        }
+    }
+
+    private func row(_ p: Person) -> some View {
+        Menu {
+            ForEach(1...count, id: \.self) { n in
+                Button {
+                    teamOf[p.id] = n
+                } label: {
+                    if teamOf[p.id] == n { Label(names[n].flatMap { $0.isEmpty ? nil : $0 } ?? "Lag \(n)", systemImage: "checkmark") }
+                    else { Text(names[n].flatMap { $0.isEmpty ? nil : $0 } ?? "Lag \(n)") }
+                }
+            }
+            Button("Uten lag") { teamOf[p.id] = nil }
+        } label: {
+            HStack(spacing: 10) {
+                GuestAvatar(name: p.name, photoUrl: p.photoUrl, size: 32, zoomable: false)
+                Text(p.name).foregroundStyle(Theme.ink)
+                Spacer()
+                Image(systemName: "chevron.up.chevron.down").foregroundStyle(Theme.muted)
+            }
         }
     }
 }
