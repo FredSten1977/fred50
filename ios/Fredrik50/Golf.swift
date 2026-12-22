@@ -52,6 +52,8 @@ struct GolfState: Decodable, Equatable {
     var myTeamId: Int?
     var teamsAnnounced: Bool?
     var courseRevealed: Bool?
+    /// Friskmeldingene etter golfturen. Kommer først når Fredrik har sendt dem.
+    var discharges: [GolfDischarge]?
     var isAccepted: Bool { status == "accepted" }
 }
 
@@ -410,6 +412,8 @@ struct GolfView: View {
     var body: some View {
         Screen(title: store.golf?.title ?? "Golf-repair", eyebrow: "Hemmelig · bare for laget") {
             if let g = store.golf {
+                GolfDischargeSection(golf: g)
+
                 HoldTheDateCard(golf: g)
 
                 if let me = g.players?.first(where: { $0.id == store.guest?.id }) {
@@ -467,6 +471,13 @@ struct GolfAdminView: View {
             if let a = store.golfAdmin {
                 Text("\(a.counts.accepted) av \(a.seats) har sagt ja · \(a.counts.invited) har ikke svart · \(a.counts.declined) takket nei")
                     .font(.system(size: 14, weight: .semibold))
+
+                NavigationLink { GolfDischargeAdminView() } label: {
+                    Label("Friskmeldinger etter golfturen", systemImage: "stethoscope")
+                        .font(.system(size: 15, weight: .semibold))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(OutlineButton(color: Theme.red))
 
                 invitedSection(a)
                 if a.counts.accepted > 0 { GolfBusAdminSection(admin: a) }
