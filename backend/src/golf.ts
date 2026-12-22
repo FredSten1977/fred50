@@ -42,13 +42,25 @@ async function acceptedCount(ctx: Ctx): Promise<number> {
   return (await ctx.env.DB.prepare("SELECT COUNT(*) AS n FROM golf_invites WHERE status = 'accepted'").first<number>("n")) ?? 0;
 }
 
-/** De som har sagt ja, synlig for hverandre i Golf-fanen. */
+const JOURNAL_FIELDS = ["diagnosis", "prognosis", "treatment"] as const;
+type JournalField = (typeof JOURNAL_FIELDS)[number];
+type Journal = Record<JournalField, string>;
+const JOURNAL_MAX: Record<JournalField, number> = { diagnosis: 300, prognosis: 200, treatment: 300 };
+const JOURNAL_COLS = JOURNAL_FIELDS.map((f) => `COALESCE(j.${f}, '') AS ${f}`).join(", ");
+
+/** Journalen, eller null når verten ikke har skrevet noe ennå. */
+function journal(j: Journal): Journal | null {
+  return JOURNAL_FIELDS.some((f) => j[f]) ? { diagnosis: j.diagnosis, prognosis: j.prognosis, treatment: j.treatment } : null;
+}
+
+/** De som har sagt ja, synlig for hverandre i Golf-fanen, med pasientjournalen verten har skrevet. */
 async function players(ctx: Ctx) {
   const r = await ctx.env.DB.prepare(
-    `SELECT g.id, g.name, g.photo_key FROM golf_invites i JOIN guests g ON g.id = i.guest_id
+    `SELECT g.id, g.name, g.photo_key, ${JOURNAL_COLS} FROM golf_invites i JOIN guests g ON g.id = i.guest_id
+     LEFT JOIN golf_journals j ON j.guest_id = g.id
      WHERE i.status = 'accepted' ORDER BY i.responded_at, g.name`,
-  ).all<{ id: number; name: string; photo_key: string | null }>();
-  return r.results.map((p) => ({ id: p.id, name: p.name, photo_url: photoUrl(p.photo_key) }));
+  ).all<{ id: number; name: string; photo_key: string | null } & Journal>();
+  return r.results.map((p) => ({ id: p.id, name: p.name, photo_url: photoUrl(p.photo_key), journal: journal(p) }));
 }
 
 /**
@@ -77,8 +89,9 @@ async function guestView(ctx: Ctx, inv: InviteRow) {
 
 async function adminView(ctx: Ctx) {
   const r = await ctx.env.DB.prepare(
-    `SELECT i.*, g.name, g.photo_key FROM golf_invites i JOIN guests g ON g.id = i.guest_id ORDER BY g.name`,
-  ).all<InviteRow & { name: string; photo_key: string | null }>();
+    `SELECT i.*, g.name, g.photo_key, ${JOURNAL_COLS} FROM golf_invites i JOIN guests g ON g.id = i.guest_id
+     LEFT JOIN golf_journals j ON j.guest_id = g.id ORDER BY g.name`,
+  ).all<InviteRow & { name: string; photo_key: string | null } & Journal>();
   const invites = r.results.map((x) => ({
     guest_id: x.guest_id,
     name: x.name,
@@ -86,6 +99,7 @@ async function adminView(ctx: Ctx) {
     status: x.status,
     invited_at: x.invited_at,
     responded_at: x.responded_at,
+    journal: journal(x),
   }));
   const count = (s: string) => invites.filter((x) => x.status === s).length;
   const i = await info(ctx);
@@ -198,6 +212,26 @@ export const golfRoutes: Route[] = [
       // Fjerner gjesten helt: Golf-fanen forsvinner for ham. Brukes også for å melde av en som har sagt ja.
       requireHost(ctx);
       await ctx.env.DB.prepare("DELETE FROM golf_invites WHERE guest_id = ?").bind(Number(ctx.params.id)).run();
+      return adminView(ctx);
+    },
+  ],
+  [
+    "POST",
+    "/golf/admin/journal/:id",
+    async (ctx) => {
+      // Pasientjournalen: diagnose, prognose og behandling. Bare for gjester verten har valgt.
+      // Tomme felt er lov; er alle tomme, vises ingen journal.
+      requireHost(ctx);
+      const id = Number(ctx.params.id);
+      if (!(await inviteFor(ctx, id))) throw new HttpError(404, "Gjesten er ikke valgt til golf-repair");
+      const b = await body<Record<string, unknown>>(ctx.req);
+      const j = Object.fromEntries(JOURNAL_FIELDS.map((f) => [f, text(b[f], f, JOURNAL_MAX[f], false)])) as Journal;
+      await ctx.env.DB.prepare(
+        `INSERT INTO golf_journals (guest_id, diagnosis, prognosis, treatment, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (guest_id) DO UPDATE SET diagnosis = ?2, prognosis = ?3, treatment = ?4, updated_at = ?5`,
+      )
+        .bind(id, j.diagnosis, j.prognosis, j.treatment, now())
+        .run();
       return adminView(ctx);
     },
   ],

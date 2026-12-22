@@ -744,6 +744,43 @@ describe("golf-repair (hemmelig)", () => {
     expect((await app.call("GET", "/golf", { token: ola })).status).toBe(404);
   });
 
+  it("pasientjournalen: verten skriver, bare de som har sagt ja ser den", async () => {
+    const host = await app.login(HOST);
+    const ola = await app.login(OLA);
+    const kari = await app.login(KARI);
+    const olaId = ids(app)[OLA];
+    // Ikke valgt ennå: ingen journal.
+    expect((await app.call("POST", `/golf/admin/journal/${olaId}`, { token: host, body: { diagnosis: "x" } })).status).toBe(404);
+    await app.call("POST", "/golf/admin/invitees", { token: host, body: { guest_ids: [olaId, ids(app)[KARI]] } });
+    expect((await app.call("POST", `/golf/admin/journal/${olaId}`, { token: kari, body: { diagnosis: "x" } })).status).toBe(403);
+    const saved = await app.call("POST", `/golf/admin/journal/${olaId}`, {
+      token: host,
+      body: { diagnosis: "Kronisk slice", prognosis: "Dårlig", treatment: "" },
+    });
+    expect(saved.json.invites.find((i: { guest_id: number }) => i.guest_id === olaId).journal).toEqual({
+      diagnosis: "Kronisk slice",
+      prognosis: "Dårlig",
+      treatment: "",
+    });
+    expect((await app.call("POST", `/golf/admin/journal/${olaId}`, { token: host, body: { diagnosis: "x".repeat(301) } })).status).toBe(400);
+    await app.call("POST", "/golf/admin/send", { token: host });
+    // Invitert, men ikke svart: ser ikke journaler.
+    expect((await app.call("GET", "/golf", { token: ola })).json.golf.players).toBeUndefined();
+    const yes = await app.call("POST", "/golf/respond", { token: ola, body: { answer: "accept", binding_confirmed: true } });
+    expect(yes.json.golf.players[0].journal).toMatchObject({ diagnosis: "Kronisk slice", prognosis: "Dårlig" });
+    // Kari har ikke svart: ingen tilgang.
+    expect((await app.call("GET", "/golf", { token: kari })).json.golf.players).toBeUndefined();
+    await app.call("POST", "/golf/respond", { token: kari, body: { answer: "accept", binding_confirmed: true } });
+    const both = (await app.call("GET", "/golf", { token: kari })).json.golf.players;
+    const byName = Object.fromEntries(both.map((p: { name: string; journal: unknown }) => [p.name, p.journal]));
+    expect(byName["Ola Hansen"]).not.toBeNull();
+    expect(byName["Kari Nordmann"]).toBeNull();
+    // Journalen blir stående om verten fjerner og velger gjesten på nytt.
+    await app.call("DELETE", `/golf/admin/invitees/${olaId}`, { token: host });
+    const again = await app.call("POST", "/golf/admin/invitees", { token: host, body: { guest_ids: [olaId] } });
+    expect(again.json.invites.find((i: { guest_id: number }) => i.guest_id === olaId).journal.diagnosis).toBe("Kronisk slice");
+  });
+
   it("nei skjuler alt, og verten kan invitere en ny", async () => {
     const host = await app.login(HOST);
     const ola = await app.login(OLA);
