@@ -48,6 +48,20 @@ final class API {
         return try await send(req)
     }
 
+    /// Rå svar fra serveren (f.eks. HTML eller JSON som skal lagres som fil).
+    func data(_ path: String) async throws -> Data {
+        var req = URLRequest(url: URL(string: Self.baseURL + path)!)
+        req.timeoutInterval = 120
+        if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        let (data, res) = try await URLSession.shared.data(for: req)
+        let status = (res as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            if let e = try? JSONDecoder().decode([String: String].self, from: data), let m = e["error"] { throw APIError.server(m) }
+            throw APIError.status(status)
+        }
+        return data
+    }
+
     /// Laster opp et bilde eller en video og gir nøkkelen tilbake.
     func upload(_ media: PickedMedia) async throws -> UploadedMedia {
         var req = URLRequest(url: URL(string: Self.baseURL + "/media")!)
