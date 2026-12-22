@@ -1,3 +1,4 @@
+import { hostBlodprove } from "./blodprove";
 import { guestLegevakt, hostLegevakt } from "./legevakt";
 import { hostIds, sendPush } from "./push";
 import { type Ctx, type GuestRow, type Route, HttpError, body, now, photoUrl, requireHost, requireMe, text } from "./util";
@@ -110,6 +111,7 @@ async function adminView(ctx: Ctx) {
     counts: { selected: count("selected"), invited: count("invited"), accepted: count("accepted"), declined: count("declined") },
     invites,
     legevakt: await hostLegevakt(ctx),
+    blodprove: await hostBlodprove(ctx.env),
   };
 }
 
