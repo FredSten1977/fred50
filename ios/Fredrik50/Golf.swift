@@ -230,7 +230,7 @@ struct GolfInviteCard: View {
                     Spacer()
                     Image(systemName: "chevron.right")
                 }
-                .redCard()
+                .clinicHeroCard()
             }
             .buttonStyle(.plain)
             .sheet(isPresented: $open) { GolfInviteView(golf: g) }
@@ -246,7 +246,7 @@ struct GolfInviteView: View {
     @State private var confirmNo = false
 
     var body: some View {
-        Screen(title: golf.title, eyebrow: "Timeinnkalling · konfidensielt") {
+        Screen(title: golf.title, eyebrow: "Timeinnkalling · konfidensielt", background: Clinic.background, eyebrowColor: Clinic.green) {
             HoldTheDateCard(golf: golf)
 
             ClinicReferral(text: golf.inviteText, stamp: "Innkalt")
@@ -257,7 +257,7 @@ struct GolfInviteView: View {
                 .font(.system(size: 14)).foregroundStyle(Theme.muted)
 
             Button("Jeg møter til behandling") { confirmYes = true }
-                .buttonStyle(PrimaryButton(color: Theme.red))
+                .buttonStyle(PrimaryButton(color: Clinic.green))
                 .disabled(golf.seatsTaken >= golf.seats)
             Button("Nei takk, jeg er frisk") { confirmNo = true }
                 .buttonStyle(OutlineButton())
@@ -287,7 +287,7 @@ struct HoldTheDateCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 ClinicCross(size: 22)
-                Text("TIMEKORT · HOLD AV DAGEN").font(.system(size: 12, weight: .bold)).tracking(2).foregroundStyle(Theme.red)
+                Text("TIMEKORT · HOLD AV DAGEN").font(.system(size: 12, weight: .bold)).tracking(2).foregroundStyle(Clinic.green)
                 Spacer()
             }
             Text(golf.whenText).font(Theme.title(26).weight(.bold))
@@ -297,7 +297,7 @@ struct HoldTheDateCard: View {
             if !golf.deadline.isEmpty {
                 Label(golf.deadline, systemImage: "hourglass").font(.system(size: 14)).foregroundStyle(Theme.muted)
             }
-            PulseLine().stroke(Theme.red.opacity(0.55), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
+            PulseLine().stroke(Clinic.green.opacity(0.55), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
                 .frame(height: 16).accessibilityHidden(true)
         }
         .clinicCard(padding: 20)
@@ -305,8 +305,8 @@ struct HoldTheDateCard: View {
 
     private func row(_ icon: String, _ title: String, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: icon).font(.system(size: 14)).foregroundStyle(Theme.red).frame(width: 20)
-            Text(title.uppercased()).font(.system(size: 11, weight: .semibold)).tracking(1.5).foregroundStyle(Theme.brown)
+            Image(systemName: icon).font(.system(size: 14)).foregroundStyle(Clinic.green).frame(width: 20)
+            Text(title.uppercased()).font(.system(size: 11, weight: .semibold)).tracking(1.5).foregroundStyle(Clinic.label)
                 .frame(width: 92, alignment: .leading)
             Text(text).font(.system(size: 15, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
         }
@@ -339,7 +339,7 @@ struct GolfTeamGrid: View {
                                 if p.journal != nil {
                                     Image(systemName: "cross.case.fill")
                                         .font(.system(size: 12)).foregroundStyle(.white)
-                                        .padding(5).background(Circle().fill(Theme.red))
+                                        .padding(5).background(Circle().fill(Clinic.cross))
                                 }
                             }
                         Text(p.name.components(separatedBy: " ").first ?? p.name)
@@ -363,7 +363,7 @@ struct GolfJournalView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        Screen(title: player.name, eyebrow: "Pasientjournal · golf-repair") {
+        Screen(title: player.name, eyebrow: "Pasientjournal · golf-repair", background: Clinic.background, eyebrowColor: Clinic.green) {
             HStack {
                 Spacer()
                 GuestAvatar(name: player.name, photoUrl: player.photoUrl, size: 140)
@@ -399,7 +399,7 @@ struct GolfJournalView: View {
     private func entry(_ title: String, _ text: String) -> some View {
         if !text.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title.uppercased()).font(.system(size: 11, weight: .semibold)).tracking(2).foregroundStyle(Theme.brown)
+                Text(title.uppercased()).font(.system(size: 11, weight: .semibold)).tracking(2).foregroundStyle(Clinic.label)
                 Text(text).font(Theme.title(20))
             }
         }
@@ -422,7 +422,7 @@ struct MyGolfJournalCard: View {
                     Spacer()
                     Image(systemName: "chevron.right")
                 }
-                .redCard()
+                .clinicHeroCard()
             }
             .buttonStyle(.plain)
             .sheet(isPresented: $open) { GolfJournalView(player: player) }
@@ -471,7 +471,7 @@ struct GolfView: View {
     @EnvironmentObject var store: Store
 
     var body: some View {
-        Screen(title: store.golf?.title ?? "Golf-repair", eyebrow: "Klinikken · taushetsplikt") {
+        Screen(title: store.golf?.title ?? "Golf-repair", eyebrow: "Klinikken · taushetsplikt", background: Clinic.background, eyebrowColor: Clinic.green) {
             if let g = store.golf {
                 GolfDischargeSection(golf: g)
                 // Søndag morgen: legevakten øverst.
@@ -516,7 +516,7 @@ struct GolfView: View {
     private func detail(_ title: String, _ text: String?, _ icon: String) -> some View {
         if let text, !text.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Label(title.uppercased(), systemImage: icon).font(.system(size: 12, weight: .semibold)).tracking(1.5).foregroundStyle(Theme.red)
+                Label(title.uppercased(), systemImage: icon).font(.system(size: 12, weight: .semibold)).tracking(1.5).foregroundStyle(Clinic.green)
                 Text(text).font(.system(size: 16))
             }
             .card()
@@ -737,7 +737,7 @@ struct GolfBusReveal: View {
     var body: some View {
         if let course = golf.course, !course.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Label("BEHANDLINGSSTED", systemImage: "flag.fill").font(.system(size: 12, weight: .semibold)).tracking(1.5).foregroundStyle(Theme.red)
+                Label("BEHANDLINGSSTED", systemImage: "flag.fill").font(.system(size: 12, weight: .semibold)).tracking(1.5).foregroundStyle(Clinic.green)
                 Text(course).font(Theme.title(24).weight(.bold))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -754,7 +754,7 @@ struct GolfBusReveal: View {
                         Spacer()
                         if mine {
                             Text("Ditt team").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
-                                .padding(.horizontal, 8).padding(.vertical, 3).background(Capsule().fill(Theme.red))
+                                .padding(.horizontal, 8).padding(.vertical, 3).background(Capsule().fill(Clinic.green))
                         }
                     }
                     HStack(spacing: 12) {
@@ -769,7 +769,7 @@ struct GolfBusReveal: View {
                     }
                 }
                 .card()
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(mine ? Theme.red : .clear, lineWidth: 2))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(mine ? Clinic.green : .clear, lineWidth: 2))
             }
         }
 
@@ -779,7 +779,7 @@ struct GolfBusReveal: View {
             let what = waitingTeams && waitingCourse ? "Behandlingsteam og behandlingssted" : waitingTeams ? "Behandlingsteamene" : "Behandlingsstedet"
             Label("\(what) avsløres i sykebussen. 🚑", systemImage: "lock.fill")
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Theme.brown)
+                .foregroundStyle(Clinic.label)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .card()
         }
@@ -991,7 +991,7 @@ struct InjuryReportButton: View {
                 Spacer()
                 Image(systemName: "camera.fill")
             }
-            .redCard()
+            .clinicHeroCard()
         }
         .buttonStyle(.plain)
         .sheet(isPresented: $open) { InjuryReportView() }
@@ -1008,17 +1008,17 @@ struct InjuryReportView: View {
     @State private var saving = false
 
     var body: some View {
-        Screen(title: "Meld inn skade", eyebrow: "Legevakten · skademelding") {
+        Screen(title: "Meld inn skade", eyebrow: "Legevakten · skademelding", background: Clinic.background, eyebrowColor: Clinic.green) {
             MediaPickerField(media: $media)
 
-            Text("Hvem er pasienten?").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.brown)
+            Text("Hvem er pasienten?").font(.system(size: 13, weight: .semibold)).foregroundStyle(Clinic.label)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {
                     ForEach(store.golfInjuries?.patients ?? []) { p in
                         Button { patientId = patientId == p.id ? nil : p.id } label: {
                             VStack(spacing: 4) {
                                 GuestAvatar(name: p.name, photoUrl: p.photoUrl, size: 52, zoomable: false)
-                                    .overlay(Circle().stroke(Theme.red, lineWidth: patientId == p.id ? 3 : 0))
+                                    .overlay(Circle().stroke(Clinic.green, lineWidth: patientId == p.id ? 3 : 0))
                                 Text(p.firstName).font(.system(size: 12, weight: patientId == p.id ? .bold : .regular)).lineLimit(1)
                             }
                             .frame(width: 62)
@@ -1041,7 +1041,7 @@ struct InjuryReportView: View {
                     saving = false
                 }
             }
-            .buttonStyle(PrimaryButton(color: Theme.red))
+            .buttonStyle(PrimaryButton(color: Clinic.green))
             .disabled(media == nil || saving)
             Button("Avbryt") { dismiss() }.buttonStyle(OutlineButton())
         }
@@ -1123,6 +1123,18 @@ struct GolfInjuriesHostView: View {
 
 // MARK: - Klinikkpreg
 
+/// Golf-repair er dag 2 og har egne farger: sykehushvitt, mint og golfgrønt.
+/// Rødt brukes bare på kors, stempler og det som er akutt (legevakten).
+enum Clinic {
+    static let background = Color(red: 0.953, green: 0.969, blue: 0.965) // #f3f7f6
+    static let green = Color(red: 0.184, green: 0.490, blue: 0.388)      // #2f7d63
+    static let greenLight = Color(red: 0.247, green: 0.639, blue: 0.498) // #3fa37f
+    static let greenDark = Color(red: 0.122, green: 0.369, blue: 0.290)  // #1f5e4a
+    static let band = Color(red: 0.498, green: 0.796, blue: 0.706)      // #7fcbb4
+    static let label = Color(red: 0.310, green: 0.561, blue: 0.494)      // #4f8f7e
+    static let cross = Color(red: 0.816, green: 0.192, blue: 0.176)      // #d0312d
+}
+
 /// Forslag til tekst som Fredrik kan fylle inn i Vert › Golf-repair og rette på før han lagrer.
 enum ClinicCopy {
     static let title = "Golf-repair"
@@ -1140,7 +1152,7 @@ struct ClinicCross: View {
             .font(.system(size: size * 0.55, weight: .bold))
             .foregroundStyle(.white)
             .frame(width: size, height: size)
-            .background(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).fill(Theme.red))
+            .background(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).fill(Clinic.cross))
             .accessibilityHidden(true)
     }
 }
@@ -1167,12 +1179,12 @@ struct ClinicLetterhead: View {
             HStack(spacing: 10) {
                 ClinicCross(size: 26)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("DR. FREDRIKS KLINIKK").font(.system(size: 12, weight: .bold)).tracking(2).foregroundStyle(Theme.red)
+                    Text("DR. FREDRIKS KLINIKK").font(.system(size: 12, weight: .bold)).tracking(2).foregroundStyle(Clinic.green)
                     Text(subtitle).font(.system(size: 12, design: .serif).italic()).foregroundStyle(Theme.muted)
                 }
                 Spacer()
             }
-            PulseLine().stroke(Theme.red.opacity(0.55), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
+            PulseLine().stroke(Clinic.green.opacity(0.55), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
                 .frame(height: 14).accessibilityHidden(true)
         }
         .accessibilityElement(children: .combine)
@@ -1186,9 +1198,9 @@ struct ClinicStamp: View {
     var body: some View {
         Text(text.uppercased())
             .font(.system(size: size, weight: .heavy, design: .monospaced)).tracking(2)
-            .foregroundStyle(Theme.red)
+            .foregroundStyle(Clinic.cross)
             .padding(.horizontal, 10).padding(.vertical, 4)
-            .overlay(RoundedRectangle(cornerRadius: 5).stroke(Theme.red, lineWidth: 2.5))
+            .overlay(RoundedRectangle(cornerRadius: 5).stroke(Clinic.cross, lineWidth: 2.5))
             .rotationEffect(.degrees(-7))
             .opacity(0.85)
             .accessibilityHidden(true)
@@ -1216,6 +1228,18 @@ struct ClinicReferral: View {
 }
 
 extension View {
+    /// Grønt, hevet kort i golf-repair, i stedet for det røde festkortet.
+    func clinicHeroCard(padding: CGFloat = 16, radius: CGFloat = 20) -> some View {
+        self.padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .foregroundStyle(.white)
+            .background(LinearGradient(colors: [Clinic.greenLight, Clinic.green, Clinic.greenDark],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .bevel(cornerRadius: radius, light: 0.25)
+            .shadow(color: Clinic.greenDark.opacity(0.4), radius: 12, y: 10)
+    }
+
     /// Hvitt journalark med rød stripe øverst, hevet som de andre kortene.
     func clinicCard(padding: CGFloat = 16, radius: CGFloat = 20) -> some View {
         self.padding(padding)
@@ -1223,7 +1247,7 @@ extension View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .foregroundStyle(Theme.ink)
             .background(Color.white)
-            .overlay(alignment: .top) { Rectangle().fill(Theme.red).frame(height: 6) }
+            .overlay(alignment: .top) { Rectangle().fill(Clinic.band).frame(height: 6) }
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             .bevel(cornerRadius: radius, light: 1, dark: Theme.paperDark)
             .shadow(color: Theme.ink.opacity(0.22), radius: 10, y: 8)
