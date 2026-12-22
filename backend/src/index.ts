@@ -4,6 +4,7 @@ import { golfDischargeRoutes } from "./golf_discharge";
 import { golfScoreRoutes } from "./golf_score";
 import { greetingRoutes } from "./greetings";
 import { legevaktRoutes, openLegevakt } from "./legevakt";
+import { memoryBookRoutes } from "./minnebok";
 import { partyRoutes } from "./party";
 import { pushRoutes } from "./push";
 import { serveMedia, socialRoutes } from "./social";
@@ -26,6 +27,7 @@ const routes: Route[] = [
   ...legevaktRoutes,
   ...blodproveRoutes,
   ...golfScoreRoutes,
+  ...memoryBookRoutes,
 ];
 
 const compiled = routes.map(([method, path, handler]) => {
