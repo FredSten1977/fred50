@@ -39,7 +39,7 @@ const measure = (host: string, code: string, measured: number | null) =>
   app.call("POST", `/golf/admin/blodprove/${ids()[code]}/measure`, { token: host, body: { measured } });
 
 /** Alle nøkler og tekster i et svar, så vi kan sjekke at ingenting røper noe. */
-const leaks = (v: unknown) => /promille|guess|measure|prize|resept|mulligan|result|reveal|‰/i.test(JSON.stringify(v));
+const leaks = (v: unknown) => /promille|guess|measure|prize|resept|mulligan|result|reveal|bet|tipp|‰/i.test(JSON.stringify(v));
 
 describe("blodprøven", () => {
   it("skjemaet krever åpen legevakt og ja, og røper ingenting om promille", async () => {
@@ -126,5 +126,89 @@ describe("blodprøven", () => {
     expect(r.samples.find((s: { name: string }) => s.name === "Kari Nordmann")).toMatchObject({ measured: null, measured_at: null });
     expect(r.results).toEqual([]);
     expect(r.prizes).toEqual(["3 mulligans", "2 mulligans", "1 mulligan"]);
+  });
+
+  describe("tippingen", () => {
+    const bet = (token: string, code: string | null) =>
+      app.call("POST", "/golf/blodprove/bet", { token, body: { guest_id: code === null ? null : ids()[code] } });
+
+    it("er skjult og stengt til verten åpner gjetningen, og man kan ikke tippe seg selv", async () => {
+      const { host, kari } = await team();
+      openLegevakt();
+      expect((await bet(kari, OLA)).status).toBe(409);
+      expect(leaks(await guestView(kari))).toBe(false);
+
+      await app.call("POST", "/golf/admin/blodprove/guessing", { token: host, body: { open: true } });
+      const open = await guestView(kari);
+      expect(open).toMatchObject({ bet: null, bet_open: true, bet_prizes: [2, 1] });
+      expect(open.bet_options.map((o: { name: string }) => o.name)).toEqual(["Ola Hansen", "Per Berg"]);
+      expect((await bet(kari, KARI)).status).toBe(400);
+      expect((await app.call("POST", "/golf/blodprove/bet", { token: kari, body: { guest_id: 99999 } })).status).toBe(404);
+      const r = (await bet(kari, OLA)).json.blodprove;
+      expect(r.bet).toMatchObject({ name: "Ola Hansen" });
+      // Kan ombestemme seg og angre.
+      expect((await bet(kari, PER)).json.blodprove.bet.name).toBe("Per Berg");
+      expect((await bet(kari, null)).json.blodprove.bet).toBeNull();
+    });
+
+    it("låses ved første måling, er hemmelig til resultatene vises, og gir 2 og 1 mulligan", async () => {
+      const { host, kari, ola, per } = await team();
+      openLegevakt();
+      await app.call("POST", "/golf/admin/blodprove/guessing", { token: host, body: { open: true } });
+      await bet(kari, OLA); // Ola blir nummer én: 2 mulligans
+      await bet(ola, KARI); // Kari blir nummer to: 1 mulligan
+      await bet(per, KARI);
+
+      await measure(host, OLA, 1.2);
+      expect((await bet(per, OLA)).status).toBe(409);
+      const locked = await guestView(per);
+      expect(locked.bet_open).toBe(false);
+      expect(locked.bet_options).toBeUndefined();
+      expect(locked.bet.name).toBe("Kari Nordmann");
+      await measure(host, KARI, 0.75);
+      await measure(host, PER, 0.42);
+
+      // Ingen ser andres tips eller utfallet før resultatene vises.
+      const hidden = JSON.stringify(await guestView(kari));
+      expect(hidden).not.toMatch(/mulligan|bets/i);
+      expect(hidden).not.toMatch(/Per Berg.*bet/);
+
+      const admin = (await app.call("GET", "/golf/admin", { token: host })).json.blodprove;
+      expect(admin.bet_locked).toBe(true);
+      expect(admin.samples.find((s: { name: string }) => s.name === "Per Berg").bet_on_name).toBe("Kari Nordmann");
+
+      await app.call("POST", "/golf/admin/blodprove/reveal", { token: host, body: { revealed: true } });
+      const shown = await guestView(per);
+      expect(shown.bets.map((b: { name: string; bet_on_place: number; mulligans: number }) => [b.name, b.bet_on_place, b.mulligans])).toEqual([
+        ["Kari Nordmann", 1, 2],
+        ["Ola Hansen", 2, 1],
+        ["Per Berg", 2, 1],
+      ]);
+      // Samlet: resepten (3, 2, 1 mulligan) pluss tippingen.
+      expect(shown.mulligans.map((m: { name: string; prescription: number; bet: number; total: number }) => [m.name, m.prescription, m.bet, m.total])).toEqual([
+        ["Kari Nordmann", 2, 2, 4],
+        ["Ola Hansen", 3, 1, 4],
+        ["Per Berg", 1, 1, 2],
+      ]);
+      expect(JSON.stringify(shown)).not.toMatch(/kjør/i);
+    });
+
+    it("likt resultat: alle med høyest måling er vinnere, neste måling er andreplass", async () => {
+      const { host, kari, ola, per } = await team();
+      openLegevakt();
+      await app.call("POST", "/golf/admin/blodprove/guessing", { token: host, body: { open: true } });
+      await bet(kari, OLA);
+      await bet(ola, PER);
+      await bet(per, KARI);
+      await measure(host, KARI, 0.9);
+      await measure(host, OLA, 0.9);
+      await measure(host, PER, 0.5);
+      const b = (await app.call("GET", "/golf/admin", { token: host })).json.blodprove.bets;
+      expect(b.map((x: { name: string; mulligans: number }) => [x.name, x.mulligans])).toEqual([
+        ["Kari Nordmann", 2],
+        ["Per Berg", 2],
+        ["Ola Hansen", 1],
+      ]);
+    });
   });
 });
