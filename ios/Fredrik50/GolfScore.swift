@@ -83,8 +83,19 @@ struct GolfResultSection: View {
             }
             let players = winners.flatMap(\.players)
             if !players.isEmpty {
-                Text(players.map(\.name).joined(separator: ", "))
-                    .font(.system(size: 15)).opacity(0.9).fixedSize(horizontal: false, vertical: true)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: 8, alignment: .top)], alignment: .leading, spacing: 12) {
+                    ForEach(players) { p in
+                        VStack(spacing: 5) {
+                            GuestAvatar(name: p.name, photoUrl: p.photoUrl, size: 56, zoomable: false)
+                                .overlay(Circle().stroke(Color.white, lineWidth: 2.5))
+                                .shadow(color: Clinic.greenDark.opacity(0.5), radius: 4, y: 3)
+                            Text(p.name)
+                                .font(.system(size: 13, weight: .semibold)).multilineTextAlignment(.center)
+                                .lineLimit(2).minimumScaleFactor(0.85)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                }
             }
             if let mine = result.myTeamId, result.winnerTeamIds.contains(mine) {
                 Text("Det er laget ditt! Gratulerer med full bedring.")
@@ -120,8 +131,16 @@ struct GolfStandingsList: View {
                 Text(t.id == myTeamId ? "\(t.name) (ditt lag)" : t.name)
                     .font(.system(size: 15, weight: .semibold)).lineLimit(1)
                 if !t.players.isEmpty {
-                    Text(t.players.map { $0.name.components(separatedBy: " ").first ?? $0.name }.joined(separator: ", "))
-                        .font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(2)
+                    HStack(spacing: 6) {
+                        HStack(spacing: -8) {
+                            ForEach(t.players.prefix(5)) { p in
+                                GuestAvatar(name: p.name, photoUrl: p.photoUrl, size: 24, zoomable: false)
+                                    .overlay(Circle().stroke(Color.white, lineWidth: 1.5))
+                            }
+                        }
+                        Text(t.players.map { $0.name.components(separatedBy: " ").first ?? $0.name }.joined(separator: ", "))
+                            .font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(2)
+                    }
                 }
             }
             Spacer()

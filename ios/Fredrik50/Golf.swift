@@ -756,29 +756,7 @@ struct GolfBusReveal: View {
         if let teams = golf.teams, !teams.isEmpty {
             Heading(text: "Behandlingsteamene", size: 20)
             ForEach(teams) { team in
-                let mine = team.id == golf.myTeamId
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text(team.title).font(.system(size: 17, weight: .bold))
-                        Spacer()
-                        if mine {
-                            Text("Ditt team").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
-                                .padding(.horizontal, 8).padding(.vertical, 3).background(Capsule().fill(Clinic.green))
-                        }
-                    }
-                    HStack(spacing: 12) {
-                        ForEach(team.players) { p in
-                            VStack(spacing: 4) {
-                                GuestAvatar(name: p.name, photoUrl: p.photoUrl, size: 52, zoomable: false)
-                                Text(p.id == myId ? "Deg" : (p.name.components(separatedBy: " ").first ?? p.name))
-                                    .font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                            }
-                            .frame(maxWidth: 70)
-                        }
-                    }
-                }
-                .card()
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(mine ? Clinic.green : .clear, lineWidth: 2))
+                ClinicTeamCard(team: team, mine: team.id == golf.myTeamId, myId: myId)
             }
         }
 
@@ -811,19 +789,17 @@ struct GolfBusAdminSection: View {
         Text("Lagene og banen er skjult for deltakerne til du kunngjør dem her. Bare de som har sagt ja får et varsel.")
             .font(.system(size: 14)).foregroundStyle(Theme.muted)
 
-        VStack(alignment: .leading, spacing: 8) {
-            if teams.isEmpty {
-                Text("Ingen lag ennå.").font(.system(size: 15)).foregroundStyle(Theme.muted)
-            }
-            ForEach(teams) { t in
-                Text("\(t.title): \(t.players.map { $0.name.components(separatedBy: " ").first ?? $0.name }.joined(separator: ", "))")
-                    .font(.system(size: 15))
-            }
-            Button(teams.isEmpty ? "Sett lagene" : "Endre lagene") { editing = true }
-                .buttonStyle(OutlineButton())
+        if teams.isEmpty {
+            Text("Ingen lag ennå.").font(.system(size: 15)).foregroundStyle(Theme.muted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .card()
+        } else {
+            Text(teamsAnnounced ? "Slik ser deltakerne lagene:" : "Forhåndsvisning, bare for deg til du kunngjør lagene:")
+                .font(.system(size: 13)).foregroundStyle(Theme.muted)
+            ForEach(teams) { t in ClinicTeamCard(team: t, compact: true) }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .card()
+        Button(teams.isEmpty ? "Sett lagene" : "Endre lagene") { editing = true }
+            .buttonStyle(OutlineButton())
 
         announceRow(what: "teams", done: teamsAnnounced, doLabel: "Kunngjør lagene", doneLabel: "Lagene er kunngjort ✓", ready: !teams.isEmpty,
                     missing: "Sett lagene først.")
@@ -870,6 +846,7 @@ struct GolfTeamsEditor: View {
     @State private var names: [Int: String] = [:]
     @State private var teamOf: [Int: Int] = [:]
     @State private var loaded = false
+    @State private var previewing = false
 
     struct Person: Identifiable { let id: Int; let name: String; let photoUrl: String? }
 
@@ -906,6 +883,14 @@ struct GolfTeamsEditor: View {
                         ForEach(rest) { p in row(p) }
                     }
                 }
+                Section {
+                    Button {
+                        previewing = true
+                    } label: {
+                        Label("Se lagene slik deltakerne ser dem", systemImage: "eye")
+                    }
+                    .disabled(previewTeams.isEmpty)
+                }
             }
             .navigationTitle("Lagene")
             .navigationBarTitleDisplayMode(.inline)
@@ -924,6 +909,7 @@ struct GolfTeamsEditor: View {
                     }
                 }
             }
+            .sheet(isPresented: $previewing) { preview }
             .onAppear {
                 guard !loaded else { return }
                 loaded = true
@@ -934,6 +920,31 @@ struct GolfTeamsEditor: View {
                     for p in t.players { teamOf[p.id] = t.id }
                 }
             }
+        }
+    }
+
+    /// Lagene slik de står i redigeringen nå, også før du har lagret.
+    private var previewTeams: [GolfTeam] {
+        (1...count).compactMap { n in
+            let players = people.filter { teamOf[$0.id] == n }.map { GolfPlayer(id: $0.id, name: $0.name, photoUrl: $0.photoUrl) }
+            return players.isEmpty ? nil : GolfTeam(id: n, name: (names[n] ?? "").trimmingCharacters(in: .whitespaces), players: players)
+        }
+    }
+
+    private var preview: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Ikke lagret ennå. Deltakerne ser ingenting før du kunngjør lagene.")
+                        .font(.system(size: 13)).foregroundStyle(Theme.muted)
+                    ForEach(previewTeams) { ClinicTeamCard(team: $0) }
+                }
+                .padding(16)
+            }
+            .background(Clinic.background)
+            .navigationTitle("Behandlingsteamene")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Ferdig") { previewing = false } } }
         }
     }
 
@@ -958,6 +969,107 @@ struct GolfTeamsEditor: View {
         }
     }
 }
+
+// MARK: - Lagene som avdelinger
+
+/// Et lag som en avdeling på klinikken: avdelingsnummer, lagnavn og et pasientarmbånd per spiller
+/// med bilde, fullt navn og pasientnummer. Brukes i Klinikken, hos verten og i forhåndsvisningen.
+struct ClinicTeamCard: View {
+    let team: GolfTeam
+    var mine = false
+    var myId: Int? = nil
+    /// Mindre bilder og ingen bunntekst, for vertens oversikt.
+    var compact = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: compact ? 10 : 14) {
+            HStack(alignment: .top, spacing: 10) {
+                ClinicCross(size: compact ? 22 : 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("AVDELING \(team.id) · BEHANDLINGSTEAM")
+                        .font(.system(size: 11, weight: .bold)).tracking(1.5).foregroundStyle(Clinic.green)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                    Text(team.title)
+                        .font(Theme.title(compact ? 20 : 26).weight(.bold))
+                        .foregroundStyle(Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 6)
+                if mine { ClinicStamp(text: "Ditt team", size: 11).padding(.top, 4) }
+            }
+            PulseLine().stroke(Clinic.green.opacity(0.5), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
+                .frame(height: 12).accessibilityHidden(true)
+            if team.players.isEmpty {
+                Text("Ingen pasienter innlagt ennå.").font(.system(size: 14)).foregroundStyle(Theme.muted)
+            }
+            VStack(spacing: 8) {
+                ForEach(team.players) { p in
+                    PatientWristband(player: p, isMe: p.id == myId, compact: compact)
+                }
+            }
+            if !compact {
+                HStack {
+                    Text(team.players.count == 1 ? "1 pasient innlagt" : "\(team.players.count) pasienter innlagt")
+                        .font(.system(size: 12, weight: .semibold, design: .monospaced)).foregroundStyle(Clinic.label)
+                    Spacer()
+                    Text("Sign. Dr. Fredrik").font(.system(size: 13, design: .serif).italic()).foregroundStyle(Theme.muted)
+                }
+            }
+        }
+        .clinicCard(padding: compact ? 14 : 16)
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(mine ? Clinic.green : .clear, lineWidth: 2.5))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(team.title)\(mine ? ", ditt team" : ""): \(team.players.map(\.name).joined(separator: ", "))")
+    }
+}
+
+/// Pasientarmbåndet: bilde, fullt navn og pasientnummer, med strekkode i enden.
+/// Gjester uten profilbilde får initialene sine (GuestAvatar).
+struct PatientWristband: View {
+    let player: GolfPlayer
+    var isMe = false
+    var compact = false
+
+    var body: some View {
+        let size: CGFloat = compact ? 40 : 52
+        HStack(spacing: 12) {
+            GuestAvatar(name: player.name, photoUrl: player.photoUrl, size: size, zoomable: !compact)
+                .overlay(Circle().stroke(Color.white, lineWidth: 2.5))
+                .shadow(color: Clinic.greenDark.opacity(0.25), radius: 3, y: 2)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(isMe ? "\(player.name) (deg)" : player.name)
+                    .font(.system(size: compact ? 15 : 17, weight: .semibold)).foregroundStyle(Theme.ink)
+                    .lineLimit(2).minimumScaleFactor(0.85)
+                Text(patientNumber(player.id))
+                    .font(.system(size: 10, weight: .medium, design: .monospaced)).tracking(1).foregroundStyle(Clinic.label)
+            }
+            Spacer(minLength: 6)
+            WristbandBarcode(seed: player.id).frame(width: 30, height: compact ? 20 : 26)
+        }
+        .padding(.leading, 5).padding(.trailing, 14).padding(.vertical, 5)
+        .background(Capsule(style: .continuous).fill(Clinic.background))
+        .overlay(Capsule(style: .continuous).stroke(Clinic.band, lineWidth: 1.5))
+    }
+}
+
+/// Pynt: en strekkode som er lik for samme pasient hver gang.
+struct WristbandBarcode: View {
+    let seed: Int
+    var body: some View {
+        Canvas { ctx, size in
+            var v = UInt64(truncatingIfNeeded: seed) &* 2_654_435_761 &+ 97
+            var x: CGFloat = 0
+            while x < size.width {
+                v = v &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+                let w = min(CGFloat((v >> 33) % 3 + 1), size.width - x)
+                ctx.fill(Path(CGRect(x: x, y: 0, width: w, height: size.height)), with: .color(Theme.ink.opacity(0.7)))
+                x += w + CGFloat((v >> 41) % 2 + 1)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 // MARK: - Meld inn skade
 
 struct GolfPatient: Decodable, Identifiable, Equatable {
