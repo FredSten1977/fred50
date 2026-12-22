@@ -53,7 +53,7 @@ struct MainTabs: View {
             } else if store.golf?.isAccepted == true {
                 // Golf-repair (hemmelig): plassen til Praktisk, som da ligger som et kort på Hjem.
                 // Seks faner ville gitt «Mer», og da ville Golf-fanen gjemt seg der.
-                TabRoot { GolfView() }.tabItem { Label("Golf", systemImage: "figure.golf") }.tag(AppTab.golf)
+                TabRoot { GolfView() }.tabItem { Label("Klinikken", systemImage: "cross.case.fill") }.tag(AppTab.golf)
             } else {
                 TabRoot { InfoView() }.tabItem { Label("Praktisk", systemImage: "mappin.and.ellipse") }.tag(AppTab.last)
             }
