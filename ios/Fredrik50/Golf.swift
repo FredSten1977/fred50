@@ -38,6 +38,8 @@ struct GolfState: Decodable, Equatable {
     var busText: String?
     var program: String?
     var players: [GolfPlayer]?
+    /// Legevakten søndag morgen. Kommer først når den har åpnet (se Legevakt.swift).
+    var legevakt: Legevakt?
     var isAccepted: Bool { status == "accepted" }
 }
 
@@ -70,6 +72,8 @@ struct GolfAdmin: Decodable, Equatable {
     let seats: Int
     let counts: Counts
     let invites: [GolfInvite]
+    /// Valgfri, så appen tåler eldre backend.
+    var legevakt: Legevakt?
 }
 
 extension Store {
@@ -376,6 +380,9 @@ struct GolfView: View {
     var body: some View {
         Screen(title: store.golf?.title ?? "Golf-repair", eyebrow: "Hemmelig · bare for laget") {
             if let g = store.golf {
+                // Søndag morgen: legevakten øverst.
+                if let l = g.legevakt { LegevaktPanel(legevakt: l) }
+
                 HoldTheDateCard(golf: g)
 
                 if let me = g.players?.first(where: { $0.id == store.guest?.id }) {
@@ -434,6 +441,7 @@ struct GolfAdminView: View {
                     .font(.system(size: 14, weight: .semibold))
 
                 invitedSection(a)
+                if let l = a.legevakt { LegevaktAdminSection(legevakt: l) }
                 selectSection(a)
                 infoSection
             } else {
