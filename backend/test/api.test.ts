@@ -718,7 +718,7 @@ describe("golf-repair (hemmelig)", () => {
     const sent = await app.call("POST", "/golf/admin/send", { token: host });
     expect(sent.json.sent).toBe(1);
     const inv = await app.call("GET", "/golf", { token: ola });
-    expect(inv.json.golf).toMatchObject({ status: "invited", meet_text: "Oppmøte kl. 11:30 i Marstranderveien 18", seats: 16 });
+    expect(inv.json.golf).toMatchObject({ status: "invited", meet_text: "Oppmøte kl. 11:30 i Marstranderveien 18. Hjemme igjen ca. kl. 19.", seats: 16 });
     expect(inv.json.golf.players).toBeUndefined();
     // Det de betaler selv står i invitasjonen, før de sier bindende ja.
     expect(inv.json.golf.cost_text).toBe("Greenfee og drikke på bussen betaler du selv.");
