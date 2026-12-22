@@ -1,7 +1,9 @@
 import { guestDischarges } from "./golf_discharge";
 import { hostBlodprove } from "./blodprove";
 import { guestLegevakt, hostLegevakt } from "./legevakt";
+import { deleteUnused } from "./greetings";
 import { hostIds, sendPush } from "./push";
+import { mediaRef } from "./social";
 import { type Ctx, type GuestRow, type Route, HttpError, body, now, photoUrl, requireHost, requireMe, text } from "./util";
 
 /**
@@ -15,7 +17,7 @@ const INFO_FIELDS = ["title", "when_text", "meet_text", "invite_text", "deadline
 /** Må ha innhold. Resten kan stå tomme. */
 const REQUIRED: readonly string[] = ["title", "when_text", "meet_text", "invite_text", "cost_text"];
 type InfoField = (typeof INFO_FIELDS)[number];
-type GolfInfo = Record<InfoField, string> & { reveal_details: number; teams_announced: number; course_revealed: number; updated_at: string };
+type GolfInfo = Record<InfoField, string> & { reveal_details: number; teams_announced: number; course_revealed: number; injuries_open: number; updated_at: string };
 type InviteRow = { guest_id: number; status: string; created_at: string; invited_at: string | null; responded_at: string | null };
 
 const MAX_LEN: Record<InfoField, number> = {
@@ -34,7 +36,7 @@ const MAX_LEN: Record<InfoField, number> = {
 const notFound = () => new HttpError(404, "Fant ikke siden");
 
 async function info(ctx: Ctx): Promise<GolfInfo> {
-  return (await ctx.env.DB.prepare(`SELECT ${INFO_FIELDS.join(", ")}, reveal_details, teams_announced, course_revealed, updated_at FROM golf_info WHERE id = 1`).first<GolfInfo>())!;
+  return (await ctx.env.DB.prepare(`SELECT ${INFO_FIELDS.join(", ")}, reveal_details, teams_announced, course_revealed, injuries_open, updated_at FROM golf_info WHERE id = 1`).first<GolfInfo>())!;
 }
 
 async function inviteFor(ctx: Ctx, guestId: number) {
@@ -118,6 +120,7 @@ async function guestView(ctx: Ctx, inv: InviteRow, me: GuestRow) {
     teams_announced: !!i.teams_announced,
     course_revealed: !!i.course_revealed,
     players: await players(ctx),
+    injuries_open: !!i.injuries_open,
     ...(await guestDischarges(ctx)),
     legevakt: await guestLegevakt(ctx, me),
   };
@@ -140,19 +143,100 @@ async function adminView(ctx: Ctx) {
   const count = (s: string) => invites.filter((x) => x.status === s).length;
   const i = await info(ctx);
   return {
-    info: { ...i, reveal_details: !!i.reveal_details, teams_announced: !!i.teams_announced, course_revealed: !!i.course_revealed },
+    info: { ...i, reveal_details: !!i.reveal_details, teams_announced: !!i.teams_announced, course_revealed: !!i.course_revealed, injuries_open: !!i.injuries_open },
     seats: GOLF_SEATS,
     teams: await teams(ctx),
     counts: { selected: count("selected"), invited: count("invited"), accepted: count("accepted"), declined: count("declined") },
     invites,
     legevakt: await hostLegevakt(ctx),
     blodprove: await hostBlodprove(ctx.env),
+    injuries: (await ctx.env.DB.prepare("SELECT COUNT(*) AS n FROM golf_injuries").first<number>("n")) ?? 0,
   };
 }
 
 /** Plasser som er lovet bort: de som har sagt ja, og de som har fått invitasjon uten å svare. */
 async function seatsInPlay(ctx: Ctx): Promise<number> {
   return (await ctx.env.DB.prepare("SELECT COUNT(*) AS n FROM golf_invites WHERE status IN ('invited', 'accepted')").first<number>("n")) ?? 0;
+}
+
+// ---------- «Meld inn skade» ----------
+
+const MAX_CAPTION = 300;
+type InjuryRow = {
+  id: number;
+  reporter_id: number;
+  reporter: string;
+  patient_id: number | null;
+  patient: string | null;
+  patient_photo_key: string | null;
+  media_key: string;
+  media_type: string;
+  caption: string;
+  created_at: string;
+};
+
+/** Verten og de som har sagt ja er «laget». Alle andre får 404, som om ruten ikke fantes. */
+async function requireTeam(ctx: Ctx): Promise<GuestRow> {
+  const me = requireMe(ctx);
+  if (me.is_host) return me;
+  const inv = await inviteFor(ctx, me.id);
+  if (inv?.status !== "accepted") throw notFound();
+  return me;
+}
+
+async function injuriesOpen(ctx: Ctx): Promise<boolean> {
+  return !!(await info(ctx)).injuries_open;
+}
+
+/** Skademeldingene, nyeste først. Verten kan slette alle, de andre bare sine egne. */
+async function injuries(ctx: Ctx, me: GuestRow) {
+  const r = await ctx.env.DB.prepare(
+    `SELECT x.*, rg.name AS reporter, pg.name AS patient, pg.photo_key AS patient_photo_key
+     FROM golf_injuries x JOIN guests rg ON rg.id = x.reporter_id LEFT JOIN guests pg ON pg.id = x.patient_id
+     ORDER BY x.created_at DESC, x.id DESC`,
+  ).all<InjuryRow>();
+  return r.results.map((x) => ({
+    id: x.id,
+    reporter: x.reporter,
+    patient: x.patient_id && x.patient ? { id: x.patient_id, name: x.patient, photo_url: photoUrl(x.patient_photo_key) } : null,
+    media_url: `/media/${x.media_key}`,
+    media_type: x.media_type,
+    caption: x.caption,
+    created_at: x.created_at,
+    mine: x.reporter_id === me.id,
+    can_delete: x.reporter_id === me.id || !!me.is_host,
+  }));
+}
+
+/** Hvem en skade kan gjelde: verten og de som har sagt ja. */
+async function patients(ctx: Ctx) {
+  const r = await ctx.env.DB.prepare(
+    `SELECT g.id, g.name, g.photo_key FROM guests g LEFT JOIN golf_invites i ON i.guest_id = g.id
+     WHERE g.is_host = 1 OR i.status = 'accepted' ORDER BY g.is_host DESC, g.name`,
+  ).all<{ id: number; name: string; photo_key: string | null }>();
+  return r.results.map((p) => ({ id: p.id, name: p.name, photo_url: photoUrl(p.photo_key) }));
+}
+
+/** Svaret på alle skaderutene: om legevakten er åpen, hvem som kan være pasient, og meldingene. */
+async function injuryView(ctx: Ctx, me: GuestRow) {
+  const open = await injuriesOpen(ctx);
+  // Før verten åpner legevakten ser laget ingenting. Verten ser alltid alt.
+  const visible = open || !!me.is_host;
+  return { open, patients: visible ? await patients(ctx) : [], injuries: visible ? await injuries(ctx, me) : [] };
+}
+
+/** Pasienten må være på laget: verten eller en som har sagt ja. */
+async function validPatient(ctx: Ctx, v: unknown): Promise<number | null> {
+  if (v === undefined || v === null) return null;
+  if (!Number.isInteger(v)) throw new HttpError(400, "Ugyldig pasient");
+  const p = await ctx.env.DB.prepare(
+    `SELECT g.id FROM guests g LEFT JOIN golf_invites i ON i.guest_id = g.id
+     WHERE g.id = ? AND (g.is_host = 1 OR i.status = 'accepted')`,
+  )
+    .bind(v)
+    .first<{ id: number }>();
+  if (!p) throw new HttpError(400, "Pasienten er ikke med på golf-repair");
+  return p.id;
 }
 
 export const golfRoutes: Route[] = [
@@ -205,6 +289,50 @@ export const golfRoutes: Route[] = [
     },
   ],
 
+  // ---------- «Meld inn skade» (verten og de som har sagt ja) ----------
+  [
+    "GET",
+    "/golf/injuries",
+    async (ctx) => {
+      return injuryView(ctx, await requireTeam(ctx));
+    },
+  ],
+  [
+    "POST",
+    "/golf/injuries",
+    async (ctx) => {
+      const me = await requireTeam(ctx);
+      if (!me.is_host && !(await injuriesOpen(ctx))) throw new HttpError(403, "Legevakten er ikke åpen ennå");
+      const b = await body<{ media_key?: unknown; patient_id?: unknown; caption?: unknown }>(ctx.req);
+      const media = await mediaRef(ctx, b.media_key);
+      if (!media) throw new HttpError(400, "Legg ved et bilde av skaden");
+      const patient = await validPatient(ctx, b.patient_id);
+      const caption = text(b.caption, "Beskrivelsen", MAX_CAPTION, false);
+      // Ingen varsler: knappen er en hemmelighet for laget, og festen skal ikke drukne i push.
+      await ctx.env.DB.prepare(
+        "INSERT INTO golf_injuries (reporter_id, patient_id, media_key, media_type, caption, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      )
+        .bind(me.id, patient, media.key, media.kind, caption, now())
+        .run();
+      return injuryView(ctx, me);
+    },
+  ],
+  [
+    "DELETE",
+    "/golf/injuries/:id",
+    async (ctx) => {
+      const me = await requireTeam(ctx);
+      const x = await ctx.env.DB.prepare("SELECT reporter_id, media_key FROM golf_injuries WHERE id = ?")
+        .bind(Number(ctx.params.id))
+        .first<{ reporter_id: number; media_key: string }>();
+      if (!x) throw new HttpError(404, "Fant ikke skademeldingen");
+      if (x.reporter_id !== me.id && !me.is_host) throw new HttpError(403, "Bare Fredrik kan slette andres skademeldinger");
+      await ctx.env.DB.prepare("DELETE FROM golf_injuries WHERE id = ?").bind(Number(ctx.params.id)).run();
+      await deleteUnused(ctx, [x.media_key]);
+      return injuryView(ctx, me);
+    },
+  ],
+
   // ---------- verten ----------
   ["GET", "/golf/admin", async (ctx) => (requireHost(ctx), adminView(ctx))],
   [
@@ -217,9 +345,13 @@ export const golfRoutes: Route[] = [
       const next = Object.fromEntries(
         INFO_FIELDS.map((f) => [f, b[f] === undefined ? current[f] : text(b[f], f, MAX_LEN[f], REQUIRED.includes(f))]),
       ) as Record<InfoField, string>;
-      const reveal = b.reveal_details === undefined ? current.reveal_details : b.reveal_details === true ? 1 : 0;
-      await ctx.env.DB.prepare(`UPDATE golf_info SET ${INFO_FIELDS.map((f) => `${f} = ?`).join(", ")}, reveal_details = ?, updated_at = ? WHERE id = 1`)
-        .bind(...INFO_FIELDS.map((f) => next[f]), reveal, now())
+      const flag = (v: unknown, cur: number) => (v === undefined ? cur : v === true ? 1 : 0);
+      const reveal = flag(b.reveal_details, current.reveal_details);
+      const injuriesOpen = flag(b.injuries_open, current.injuries_open);
+      await ctx.env.DB.prepare(
+        `UPDATE golf_info SET ${INFO_FIELDS.map((f) => `${f} = ?`).join(", ")}, reveal_details = ?, injuries_open = ?, updated_at = ? WHERE id = 1`,
+      )
+        .bind(...INFO_FIELDS.map((f) => next[f]), reveal, injuriesOpen, now())
         .run();
       return adminView(ctx);
     },
