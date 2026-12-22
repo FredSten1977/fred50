@@ -20,6 +20,10 @@ struct GolfState: Decodable, Equatable {
     let meetText: String
     let inviteText: String
     let deadline: String
+    /// Det gjesten betaler selv (greenfee, drikke på bussen). Valgfri, så appen tåler eldre backend.
+    var costText: String?
+    /// Omtrentlig greenfee, f.eks. «ca. 800 kr». Tom til Fredrik vet beløpet.
+    var greenfee: String?
     var course: String?
     var busText: String?
     var program: String?
@@ -33,6 +37,8 @@ struct GolfInfo: Decodable, Equatable {
     var meetText: String
     var inviteText: String
     var deadline: String
+    var costText: String
+    var greenfee: String
     var course: String
     var busText: String
     var program: String
@@ -88,7 +94,7 @@ extension Store {
         await run {
             golfAdmin = try await API.shared.request("POST", "/golf/admin/info", body: [
                 "title": i.title, "when_text": i.whenText, "meet_text": i.meetText, "invite_text": i.inviteText,
-                "deadline": i.deadline, "course": i.course, "bus_text": i.busText, "program": i.program,
+                "deadline": i.deadline, "cost_text": i.costText, "greenfee": i.greenfee, "course": i.course, "bus_text": i.busText, "program": i.program,
                 "reveal_details": i.revealDetails,
             ])
         }
@@ -159,6 +165,8 @@ struct GolfInviteView: View {
 
             Text(golf.inviteText).font(.system(size: 16)).card()
 
+            GolfCostCard(golf: golf)
+
             Text("Påmeldingen er bindende. \(max(golf.seats - golf.seatsTaken, 0)) av \(golf.seats) plasser er ledige.")
                 .font(.system(size: 14)).foregroundStyle(Theme.muted)
 
@@ -185,6 +193,24 @@ struct GolfInviteView: View {
     }
 }
 
+/// Hva gjesten betaler selv. Står før «Jeg er med!», fordi påmeldingen er bindende.
+struct GolfCostCard: View {
+    let golf: GolfState
+    var body: some View {
+        if let cost = golf.costText, !cost.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("Dette betaler du selv", systemImage: "creditcard")
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.brown)
+                Text(cost).font(.system(size: 16))
+                if let fee = golf.greenfee, !fee.isEmpty {
+                    Text("Greenfee: \(fee)").font(.system(size: 16, weight: .semibold))
+                }
+            }
+            .card()
+        }
+    }
+}
+
 // MARK: - Golf-fanen
 
 struct GolfView: View {
@@ -201,6 +227,8 @@ struct GolfView: View {
                 .oliveCard()
 
                 Text(g.inviteText).font(.system(size: 16)).card()
+
+                GolfCostCard(golf: g)
 
                 detail("Golfbane", g.course, "flag")
                 detail("Buss", g.busText, "bus")
@@ -344,6 +372,8 @@ struct GolfAdminView: View {
             field("Oppmøte", binding.meetText)
             field("Invitasjonstekst", binding.inviteText, lines: 4...10)
             field("Svarfrist (valgfri)", binding.deadline)
+            field("Dette betaler de selv", binding.costText, lines: 2...4)
+            field("Omtrentlig greenfee (valgfri), f.eks. «ca. 800 kr»", binding.greenfee)
             Heading(text: "Dine notater", size: 20)
             Text("Bane, buss og program er skjult for gjestene til du slår på bryteren under.")
                 .font(.system(size: 14)).foregroundStyle(Theme.muted)
