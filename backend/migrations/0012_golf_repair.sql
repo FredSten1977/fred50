@@ -32,6 +32,6 @@ INSERT INTO golf_info (id, title, when_text, meet_text, invite_text, updated_at)
   'Golf-repair',
   'Søndag 25. april, ca. kl. 12–19',
   'Oppmøte kl. 11:30 i Marstranderveien 18',
-  'Dagen derpå trenger kroppen reparasjon. Det blir golf og alkohol, så du skal ikke kjøre selv. Alt annet er en overraskelse. Påmeldingen er bindende, og hold det for deg selv!',
+  'Innkalling til verksted. Diagnose: lørdagen. Behandling: golf og alkohol. Du skal ikke kjøre selv. Alt annet er en overraskelse. Påmeldingen er bindende, og hold det for deg selv!',
   '2026-12-22T00:00:00Z'
 );
