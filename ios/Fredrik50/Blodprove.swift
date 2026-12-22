@@ -2,10 +2,12 @@ import SwiftUI
 
 // Blodprøven søndag (golf-repair), en del av legevakten.
 // 1. Om morgenen svarer pasientene på noen spørsmål om formen og får en laboratorierapport.
-// 2. Ved bussdøra åpner verten gjetningen: de gjetter promillen fra lørdagen og blåser.
+// 2. Ved bussdøra åpner verten gjetningen: de gjetter promillen sin akkurat nå og blåser.
 //    Verten taster inn målingen.
 // 3. Verten viser resultatene: gjetning mot måling, hvem som var nærmest, og resepten
 //    (fordelen i konkurransen) til de tre med høyest måling.
+// Tippingen: mens gjetningen er åpen, tipper hver deltaker hvem andre som får høyest måling.
+// Riktig vinner gir 2 mulligans, riktig andreplass 1. Låses ved første måling.
 // Hemmeligholdet styres av serveren: før verten åpner gjetningen, får appen ingen felt om
 // promille, måling eller resept. Appen sier aldri noe om hvem som kan kjøre.
 
@@ -58,6 +60,35 @@ struct LabReport: Decodable, Equatable {
     let disclaimer: String
 }
 
+/// En deltaker man kan tippe på.
+struct BetPick: Decodable, Equatable, Identifiable {
+    let id: Int
+    let name: String
+    let photoUrl: String?
+}
+
+/// Hvem en deltaker tippet på, og hva det ga.
+struct BetResult: Decodable, Equatable, Identifiable {
+    let id: Int
+    let name: String
+    let photoUrl: String?
+    let betOnId: Int
+    let betOnName: String
+    /// Plassen til den man tippet på (1 = høyest måling), nil om ikke målt.
+    let betOnPlace: Int?
+    let mulligans: Int
+}
+
+/// Samlet antall mulligans for én person: resepten pluss tippingen.
+struct MulliganTotal: Decodable, Equatable, Identifiable {
+    let id: Int
+    let name: String
+    let photoUrl: String?
+    let prescription: Int
+    let bet: Int
+    let total: Int
+}
+
 struct Blodprove: Decodable, Equatable {
     struct Options: Decodable, Equatable {
         let wayHome: [BlodproveOption]
@@ -71,6 +102,14 @@ struct Blodprove: Decodable, Equatable {
     var guessOpen: Bool?
     var revealed: Bool?
     var results: [BlodproveResult]?
+    /// Tipset ditt. Feltene om tipping kommer først når verten har åpnet gjetningen.
+    var bet: BetPick?
+    var betOpen: Bool?
+    var betPrizes: [Int]?
+    /// Bare mens tippingen er åpen.
+    var betOptions: [BetPick]?
+    var bets: [BetResult]?
+    var mulligans: [MulliganTotal]?
 }
 
 /// Vertens oversikt (kommer i GET /golf/admin).
@@ -83,12 +122,17 @@ struct BlodproveAdmin: Decodable, Equatable {
         let guess: Double?
         let measured: Double?
         let measuredAt: String?
+        var betOnId: Int?
+        var betOnName: String?
     }
     let guessOpenAt: String?
     let revealedAt: String?
     let prizes: [String]
     let samples: [Sample]
     let results: [BlodproveResult]
+    var betLocked: Bool?
+    var bets: [BetResult]?
+    var mulligans: [MulliganTotal]?
 }
 
 enum Promille {
@@ -126,6 +170,16 @@ extension Store {
     func sendPromilleGuess(_ guess: Double) async -> Bool {
         await run {
             let b = (try await API.shared.request("POST", "/golf/blodprove/guess", body: ["guess": guess]) as BlodproveResponse).blodprove
+            golf?.legevakt?.blodprove = b
+            try await refreshAdminIfHost()
+        }
+    }
+
+    /// Tipset på hvem som får høyest måling. nil fjerner tipset.
+    func sendBet(_ guestId: Int?) async -> Bool {
+        await run {
+            let body: [String: Any] = ["guest_id": guestId.map { $0 as Any } ?? NSNull()]
+            let b = (try await API.shared.request("POST", "/golf/blodprove/bet", body: body) as BlodproveResponse).blodprove
             golf?.legevakt?.blodprove = b
             try await refreshAdminIfHost()
         }
@@ -175,6 +229,7 @@ struct BlodprovePanel: View {
         VStack(alignment: .leading, spacing: 14) {
             Heading(text: "Laboratoriet", size: 20)
             if blodprove.guessOpen == true { GuessCard(current: blodprove.mine?.guess) }
+            if blodprove.betOpen != nil && blodprove.revealed != true { BetCard(blodprove: blodprove) }
             if let mine = blodprove.mine, !editing {
                 LabReportCard(report: mine, waiting: blodprove.guessOpen == false && blodprove.revealed != true)
                 if blodprove.revealed != true {
@@ -186,6 +241,133 @@ struct BlodprovePanel: View {
             Text("\(blodprove.taken) av \(blodprove.patients) har tatt blodprøven.")
                 .font(.system(size: 13)).foregroundStyle(Theme.muted)
             if let results = blodprove.results { BlodproveResults(results: results) }
+            if let bets = blodprove.bets { BetResults(bets: bets, mulligans: blodprove.mulligans ?? []) }
+        }
+    }
+}
+
+/// Tippingen ved bussdøra: hvem andre får høyest måling? Låses ved første måling.
+struct BetCard: View {
+    @EnvironmentObject var store: Store
+    let blodprove: Blodprove
+    @State private var sending: Int?
+
+    private var prizes: [Int] { blodprove.betPrizes ?? [2, 1] }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("TIPPING").font(.system(size: 12, weight: .semibold)).tracking(2).foregroundStyle(Clinic.label)
+            Text("Hvem blåser høyest?").font(Theme.title(21).weight(.semibold))
+            Text("Tipp én av de andre. Riktig vinner gir \(Self.mulligans(prizes.first ?? 2)), riktig andreplass \(Self.mulligans(prizes.count > 1 ? prizes[1] : 1)).")
+                .font(.system(size: 13)).foregroundStyle(Theme.muted)
+            if blodprove.betOpen == true, let options = blodprove.betOptions {
+                VStack(spacing: 0) {
+                    ForEach(Array(options.enumerated()), id: \.element.id) { i, o in
+                        option(o)
+                        if i < options.count - 1 { Divider().overlay(Theme.line) }
+                    }
+                }
+                Text("Du kan bytte til den første målingen er tastet inn.").font(.system(size: 12)).foregroundStyle(Theme.muted)
+            } else if let b = blodprove.bet {
+                Text("Ditt tips: \(b.name). Tippingen er låst.").font(.system(size: 14, weight: .semibold)).foregroundStyle(Clinic.green)
+            } else {
+                Text("Tippingen er låst. Du rakk ikke å tippe.").font(.system(size: 14)).foregroundStyle(Theme.muted)
+            }
+        }
+        .clinicCard()
+    }
+
+    private func option(_ o: BetPick) -> some View {
+        let chosen = blodprove.bet?.id == o.id
+        return Button {
+            sending = o.id
+            Task {
+                _ = await store.sendBet(chosen ? nil : o.id)
+                sending = nil
+            }
+        } label: {
+            HStack(spacing: 12) {
+                GuestAvatar(name: o.name, photoUrl: o.photoUrl, size: 34, zoomable: false)
+                Text(o.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                Spacer()
+                if sending == o.id {
+                    ProgressView()
+                } else {
+                    Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 20)).foregroundStyle(chosen ? Clinic.green : Theme.muted)
+                }
+            }
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(sending != nil)
+    }
+
+    static func mulligans(_ n: Int) -> String { n == 1 ? "1 mulligan" : "\(n) mulligans" }
+}
+
+/// Utfallet av tippingen og samlet antall mulligans per person.
+struct BetResults: View {
+    @EnvironmentObject var store: Store
+    let bets: [BetResult]
+    let mulligans: [MulliganTotal]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !bets.isEmpty {
+                Heading(text: "Tippingen", size: 20)
+                VStack(spacing: 0) {
+                    ForEach(Array(bets.enumerated()), id: \.element.id) { i, b in
+                        HStack(spacing: 12) {
+                            GuestAvatar(name: b.name, photoUrl: b.photoUrl, size: 34, zoomable: false)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(name(b.id, b.name)).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                                Text("Tippet \(b.betOnName)\(place(b.betOnPlace))").font(.system(size: 13)).foregroundStyle(Theme.muted).lineLimit(1)
+                            }
+                            Spacer()
+                            Text(b.mulligans > 0 ? "+\(b.mulligans)" : "–")
+                                .font(.system(size: 16, weight: .bold).monospacedDigit())
+                                .foregroundStyle(b.mulligans > 0 ? Clinic.green : Theme.muted)
+                        }
+                        .padding(.vertical, 6)
+                        if i < bets.count - 1 { Divider().overlay(Theme.line) }
+                    }
+                }
+                .clinicCard()
+            }
+            if !mulligans.isEmpty {
+                Heading(text: "Mulligans i dag", size: 20)
+                Text("Resepten og tippingen lagt sammen.").font(.system(size: 13)).foregroundStyle(Theme.muted)
+                VStack(spacing: 0) {
+                    ForEach(Array(mulligans.enumerated()), id: \.element.id) { i, m in
+                        HStack(spacing: 12) {
+                            GuestAvatar(name: m.name, photoUrl: m.photoUrl, size: 34, zoomable: false)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(name(m.id, m.name)).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                                Text("℞ \(m.prescription) · tipping \(m.bet)").font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.muted)
+                            }
+                            Spacer()
+                            Text("\(m.total)").font(.system(size: 20, weight: .bold).monospacedDigit()).foregroundStyle(Clinic.cross)
+                        }
+                        .padding(.vertical, 6)
+                        .accessibilityElement(children: .combine)
+                        if i < mulligans.count - 1 { Divider().overlay(Theme.line) }
+                    }
+                }
+                .clinicCard()
+            }
+        }
+    }
+
+    private func name(_ id: Int, _ name: String) -> String { id == store.guest?.id ? "\(name) (deg)" : name }
+
+    private func place(_ p: Int?) -> String {
+        switch p {
+        case 1: return " 🥇"
+        case 2: return " 🥈"
+        case nil: return " (ikke målt)"
+        default: return ""
         }
     }
 }
@@ -341,7 +523,7 @@ struct GuessCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("PRØVETAKING").font(.system(size: 12, weight: .semibold)).tracking(2).opacity(0.8)
-            Text("Hva var promillen din i går?").font(Theme.title(21).weight(.semibold))
+            Text("Hva er promillen din nå?").font(Theme.title(21).weight(.semibold))
             Text("Gjett før du blåser. Nærmest fasiten vinner.").font(.system(size: 13)).opacity(0.85)
             Text(Promille.text(guess))
                 .font(.system(size: 34, weight: .bold).monospacedDigit())
@@ -468,6 +650,7 @@ struct BlodproveAdminSection: View {
         if !admin.results.isEmpty {
             Text("Forhåndsvisning, bare for deg til du viser den:").font(.system(size: 13)).foregroundStyle(Theme.muted)
             BlodproveResults(results: admin.results)
+            if let bets = admin.bets { BetResults(bets: bets, mulligans: admin.mulligans ?? []) }
         }
         Color.clear.frame(height: 0)
             .onAppear {
@@ -479,6 +662,10 @@ struct BlodproveAdminSection: View {
     private var status: String {
         let measured = admin.samples.filter { $0.measured != nil }.count
         if admin.revealedAt != nil { return "Resultatene vises for laget." }
+        if admin.guessOpenAt != nil && admin.betLocked != true && measured == 0 {
+            let bets = admin.samples.filter { $0.betOnId != nil }.count
+            return "Gjetningen og tippingen er åpen. \(bets) har tippet. Tippingen låses når du taster inn første måling."
+        }
         if admin.guessOpenAt != nil { return "Gjetningen er åpen. \(measured) av \(admin.samples.count) har blåst. Laget ser ingen tall før du viser resultatene." }
         return "Laget vet ingenting om promille før du åpner gjetningen. Gjør det når de går på bussen, og tast inn målingen når hver har blåst."
     }
@@ -494,6 +681,8 @@ struct BlodproveAdminSection: View {
                 Text(s.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
                 Text(s.guess.map { "Gjettet \(Promille.text($0))" } ?? "Har ikke gjettet")
                     .font(.system(size: 12)).foregroundStyle(Theme.muted)
+                Text(s.betOnName.map { "Tipper \($0)" } ?? "Har ikke tippet")
+                    .font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(1)
             }
             Spacer()
             if saved.contains(s.id) { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.oliveTile) }
