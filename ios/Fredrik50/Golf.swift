@@ -4,10 +4,20 @@ import SwiftUI
 // er invitert, så appen viser ingenting for dem. Inviterte får et kort på Hjem; Golf-fanen
 // kommer først når de har sagt bindende ja. Verten styrer alt fra Vert › Golf-repair.
 
+/// Pasientjournalen Fredrik skriver for hver deltaker. Tomme felt vises ikke.
+struct GolfJournal: Codable, Equatable {
+    var diagnosis: String
+    var prognosis: String
+    var treatment: String
+    static let empty = GolfJournal(diagnosis: "", prognosis: "", treatment: "")
+}
+
 struct GolfPlayer: Decodable, Identifiable, Equatable {
     let id: Int
     let name: String
     let photoUrl: String?
+    /// nil til Fredrik har skrevet journalen. Valgfri, så appen tåler eldre backend.
+    var journal: GolfJournal?
 }
 
 /// Det gjesten får se. course, busText og program kommer bare når Fredrik har valgt å vise dem.
@@ -50,6 +60,7 @@ struct GolfInvite: Decodable, Identifiable, Equatable {
     let name: String
     let photoUrl: String?
     let status: String          // selected | invited | accepted | declined
+    var journal: GolfJournal?
     var id: Int { guestId }
 }
 
@@ -106,6 +117,14 @@ extension Store {
 
     func removeGolfGuest(_ id: Int) async {
         await run { golfAdmin = try await API.shared.request("DELETE", "/golf/admin/invitees/\(id)") }
+    }
+
+    func saveGolfJournal(guestId: Int, _ j: GolfJournal) async -> Bool {
+        await run {
+            golfAdmin = try await API.shared.request("POST", "/golf/admin/journal/\(guestId)", body: [
+                "diagnosis": j.diagnosis, "prognosis": j.prognosis, "treatment": j.treatment,
+            ])
+        }
     }
 
     func sendGolfInvites() async -> Int? {
@@ -214,20 +233,138 @@ struct GolfCostLine: View {
     }
 }
 
-/// De som har sagt ja, med bilde og fornavn.
+/// De som har sagt ja, med bilde og fornavn. Trykk på en spiller for å lese pasientjournalen.
 struct GolfTeamGrid: View {
     let players: [GolfPlayer]
+    @State private var open: GolfPlayer?
     var body: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 14) {
             ForEach(players) { p in
-                VStack(spacing: 6) {
-                    GuestAvatar(name: p.name, photoUrl: p.photoUrl, size: 62)
-                    Text(p.name.components(separatedBy: " ").first ?? p.name)
-                        .font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Button { open = p } label: {
+                    VStack(spacing: 6) {
+                        GuestAvatar(name: p.name, photoUrl: p.photoUrl, size: 62, zoomable: false)
+                            .overlay(alignment: .bottomTrailing) {
+                                if p.journal != nil {
+                                    Image(systemName: "cross.case.fill")
+                                        .font(.system(size: 12)).foregroundStyle(.white)
+                                        .padding(5).background(Circle().fill(Theme.red))
+                                }
+                            }
+                        Text(p.name.components(separatedBy: " ").first ?? p.name)
+                            .font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    }
                 }
+                .buttonStyle(.plain)
+                .accessibilityHint("Åpner pasientjournalen")
             }
         }
         .card()
+        .sheet(item: $open) { p in GolfJournalView(player: p) }
+    }
+}
+
+// MARK: - Pasientjournalen
+
+/// Én deltakers journal, som et skjema fra legevakten.
+struct GolfJournalView: View {
+    let player: GolfPlayer
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Screen(title: player.name, eyebrow: "Pasientjournal · golf-repair") {
+            HStack {
+                Spacer()
+                GuestAvatar(name: player.name, photoUrl: player.photoUrl, size: 140)
+                Spacer()
+            }
+            if let j = player.journal {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        Label("LEGEVAKTEN · VERKSTEDET", systemImage: "cross.case.fill")
+                            .font(.system(size: 12, weight: .semibold)).tracking(1.5).foregroundStyle(Theme.red)
+                        Spacer()
+                        Text("Dr. Fredrik").font(.system(size: 12, design: .serif).italic()).foregroundStyle(Theme.muted)
+                    }
+                    entry("Diagnose", j.diagnosis)
+                    entry("Prognose", j.prognosis)
+                    entry("Behandling", j.treatment)
+                }
+                .card()
+            } else {
+                Text("Journalen er ikke skrevet ennå. Pasienten er under observasjon.")
+                    .font(.system(size: 15)).foregroundStyle(Theme.muted).card()
+            }
+            Button("Lukk") { dismiss() }.buttonStyle(OutlineButton())
+        }
+    }
+
+    @ViewBuilder
+    private func entry(_ title: String, _ text: String) -> some View {
+        if !text.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title.uppercased()).font(.system(size: 11, weight: .semibold)).tracking(2).foregroundStyle(Theme.brown)
+                Text(text).font(Theme.title(20))
+            }
+        }
+    }
+}
+
+/// Din egen journal, øverst i Golf-fanen.
+struct MyGolfJournalCard: View {
+    let player: GolfPlayer
+    @State private var open = false
+    var body: some View {
+        if let j = player.journal, !j.diagnosis.isEmpty {
+            Button { open = true } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: "cross.case.fill").font(.system(size: 28))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Din journal").font(.system(size: 12, weight: .semibold)).tracking(2).opacity(0.8)
+                        Text(j.diagnosis).font(Theme.title(19).weight(.semibold)).multilineTextAlignment(.leading)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                }
+                .redCard()
+            }
+            .buttonStyle(.plain)
+            .sheet(isPresented: $open) { GolfJournalView(player: player) }
+        }
+    }
+}
+
+/// Verten skriver journalen for én deltaker.
+struct GolfJournalEditor: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let invite: GolfInvite
+    @State private var j: GolfJournal
+
+    init(invite: GolfInvite) {
+        self.invite = invite
+        _j = State(initialValue: invite.journal ?? .empty)
+    }
+
+    var body: some View {
+        Screen(title: invite.name, eyebrow: "Skriv pasientjournal") {
+            Text("Bare de som har sagt ja til golf-repair ser journalene. Tomme felt vises ikke.")
+                .font(.system(size: 14)).foregroundStyle(Theme.muted)
+            field("Diagnose", "F.eks. «Kronisk slice»", $j.diagnosis, lines: 2...5)
+            field("Prognose", "F.eks. «Dårlig»", $j.prognosis, lines: 1...3)
+            field("Behandling (valgfri)", "F.eks. «Ni hull og en pils»", $j.treatment, lines: 2...5)
+            Button("Lagre journalen") {
+                Task { if await store.saveGolfJournal(guestId: invite.guestId, j) { dismiss() } }
+            }
+            .buttonStyle(PrimaryButton(color: Theme.red))
+            Button("Avbryt") { dismiss() }.buttonStyle(OutlineButton())
+        }
+    }
+
+    private func field(_ title: String, _ hint: String, _ text: Binding<String>, lines: ClosedRange<Int>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.brown)
+            TextField(title, text: text, prompt: fieldPrompt(hint), axis: .vertical).lineLimit(lines).field()
+        }
     }
 }
 
@@ -241,8 +378,13 @@ struct GolfView: View {
             if let g = store.golf {
                 HoldTheDateCard(golf: g)
 
+                if let me = g.players?.first(where: { $0.id == store.guest?.id }) {
+                    MyGolfJournalCard(player: me)
+                }
+
                 if let players = g.players {
                     Heading(text: "Laget (\(players.count) av \(g.seats))", size: 20)
+                    Text("Trykk på en pasient for å lese journalen.").font(.system(size: 13)).foregroundStyle(Theme.muted)
                     GolfTeamGrid(players: players)
                 }
 
@@ -283,6 +425,7 @@ struct GolfAdminView: View {
     @State private var confirmSend = false
     @State private var sentCount: Int?
     @State private var removing: GolfInvite?
+    @State private var journalFor: GolfInvite?
 
     var body: some View {
         Screen(title: "Golf-repair", eyebrow: "Hemmelig · bare for Fredrik") {
@@ -303,6 +446,7 @@ struct GolfAdminView: View {
             info = store.golfAdmin?.info
         }
         .refreshable { await store.loadGolfAdmin() }
+        .sheet(item: $journalFor) { inv in GolfJournalEditor(invite: inv).environmentObject(store) }
         .confirmationDialog("Sende invitasjonen?", isPresented: $confirmSend, titleVisibility: .visible) {
             Button("Send til \(store.golfAdmin?.counts.selected ?? 0) valgte") {
                 Task { sentCount = await store.sendGolfInvites() }
@@ -331,13 +475,23 @@ struct GolfAdminView: View {
                     VStack(alignment: .leading) {
                         Text(inv.name).font(.system(size: 15, weight: .semibold))
                         Text(label(inv.status)).font(.system(size: 13)).foregroundStyle(inv.status == "accepted" ? Theme.red : Theme.muted)
+                        if let d = inv.journal?.diagnosis, !d.isEmpty {
+                            Text("Diagnose: \(d)").font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(1)
+                        }
                     }
                     Spacer()
+                    Button { journalFor = inv } label: {
+                        Image(systemName: inv.journal == nil ? "cross.case" : "cross.case.fill").font(.system(size: 20))
+                    }
+                    .foregroundStyle(Theme.red)
+                    .accessibilityLabel("Skriv pasientjournal for \(inv.name)")
                     Button { removing = inv } label: { Image(systemName: "xmark.circle").font(.system(size: 20)) }
                         .foregroundStyle(Theme.muted)
                 }
                 .card()
             }
+            Text("Trykk på \(Image(systemName: "cross.case")) for å skrive pasientjournalen. Deltakerne ser den i Golf-fanen.")
+                .font(.system(size: 13)).foregroundStyle(Theme.muted)
             if a.counts.selected > 0 {
                 Button("Send invitasjon til \(a.counts.selected) valgte") { confirmSend = true }
                     .buttonStyle(PrimaryButton(color: Theme.red))
