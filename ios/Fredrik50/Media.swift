@@ -371,9 +371,68 @@ private struct VideoBox: View {
     let url: URL
     @State private var player: AVPlayer?
     var body: some View {
-        VideoPlayer(player: player)
+        InlinePlayer(player: player)
             .onAppear { if player == nil { player = AVPlayer(url: url) } }
-            .onDisappear { player?.pause() }
+            .onDisappear { if !OrientationLock.videoFullScreen { player?.pause() } }
+    }
+}
+
+/// Avspilleren fra Apple (AVPlayerViewController) i stedet for SwiftUI sin VideoPlayer,
+/// fordi den har fullskjermknappen (de to pilene øverst til venstre). I fullskjerm kan
+/// telefonen snus til liggende, ellers står appen alltid stående.
+private struct InlinePlayer: UIViewControllerRepresentable {
+    let player: AVPlayer?
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
+        let vc = AVPlayerViewController()
+        vc.player = player
+        vc.delegate = context.coordinator
+        vc.showsPlaybackControls = true
+        vc.videoGravity = .resizeAspect
+        vc.view.backgroundColor = .black
+        return vc
+    }
+
+    func updateUIViewController(_ vc: AVPlayerViewController, context: Context) {
+        if vc.player !== player { vc.player = player }
+    }
+
+    static func dismantleUIViewController(_ vc: AVPlayerViewController, coordinator: Coordinator) {
+        if !OrientationLock.videoFullScreen { vc.player?.pause() }
+    }
+
+    final class Coordinator: NSObject, AVPlayerViewControllerDelegate {
+        func playerViewController(_ playerViewController: AVPlayerViewController,
+                                  willBeginFullScreenPresentationWithAnimationCoordinator coordinator: UIViewControllerTransitionCoordinator) {
+            OrientationLock.videoFullScreen = true
+        }
+
+        func playerViewController(_ playerViewController: AVPlayerViewController,
+                                  willEndFullScreenPresentationWithAnimationCoordinator coordinator: UIViewControllerTransitionCoordinator) {
+            coordinator.animate(alongsideTransition: nil) { context in
+                // Gjesten kan avbryte lukkingen ved å slippe dra-bevegelsen. Da er vi fortsatt i fullskjerm.
+                guard !context.isCancelled else { return }
+                OrientationLock.videoFullScreen = false
+                OrientationLock.backToPortrait()
+            }
+        }
+    }
+}
+
+/// Appen er stående, unntatt mens en video vises i fullskjerm.
+enum OrientationLock {
+    static var videoFullScreen = false
+
+    static var allowed: UIInterfaceOrientationMask { videoFullScreen ? .allButUpsideDown : .portrait }
+
+    static func backToPortrait() {
+        for scene in UIApplication.shared.connectedScenes {
+            guard let windowScene = scene as? UIWindowScene else { continue }
+            windowScene.windows.first?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+            windowScene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) { _ in }
+        }
     }
 }
 
