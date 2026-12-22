@@ -38,6 +38,8 @@ struct GolfState: Decodable, Equatable {
     var busText: String?
     var program: String?
     var players: [GolfPlayer]?
+    /// Sant når Fredrik har åpnet legevakten («Meld inn skade»). Valgfri, så appen tåler eldre backend.
+    var injuriesOpen: Bool?
     var isAccepted: Bool { status == "accepted" }
 }
 
@@ -53,6 +55,8 @@ struct GolfInfo: Decodable, Equatable {
     var busText: String
     var program: String
     var revealDetails: Bool
+    /// Viser «Meld inn skade» for laget. Valgfri, så appen tåler eldre backend.
+    var injuriesOpen: Bool?
 }
 
 struct GolfInvite: Decodable, Identifiable, Equatable {
@@ -70,6 +74,8 @@ struct GolfAdmin: Decodable, Equatable {
     let seats: Int
     let counts: Counts
     let invites: [GolfInvite]
+    /// Antall skademeldinger. Valgfri, så appen tåler eldre backend.
+    var injuries: Int?
 }
 
 extension Store {
@@ -82,6 +88,7 @@ extension Store {
             golf = nil
         } catch {}
         if golf?.isAccepted != true, selectedTab == .golf { selectedTab = .home }
+        if golf?.injuriesOpen == true { await loadGolfInjuries() }
     }
 
     /// Bindende ja eller nei. Ja åpner Golf-fanen.
@@ -95,6 +102,31 @@ extension Store {
         }
     }
 
+    // MARK: Meld inn skade
+
+    func loadGolfInjuries() async {
+        do {
+            golfInjuries = try await API.shared.request("GET", "/golf/injuries")
+        } catch APIError.status(404), APIError.server("Fant ikke siden") {
+            golfInjuries = nil
+        } catch {}
+    }
+
+    /// Laster opp bildet og melder inn skaden. Sant når det gikk.
+    func reportInjury(media: PickedMedia, patientId: Int?, caption: String) async -> Bool {
+        await run {
+            let key = try await API.shared.upload(media).key
+            var body: [String: Any] = ["media_key": key, "caption": caption]
+            if let patientId { body["patient_id"] = patientId }
+            golfInjuries = try await API.shared.request("POST", "/golf/injuries", body: body)
+        }
+    }
+
+    func deleteInjury(_ id: Int) async {
+        await run { golfInjuries = try await API.shared.request("DELETE", "/golf/injuries/\(id)") }
+        if isHost { await loadGolfAdmin() }
+    }
+
     // MARK: Verten
 
     func loadGolfAdmin() async {
@@ -106,7 +138,7 @@ extension Store {
             golfAdmin = try await API.shared.request("POST", "/golf/admin/info", body: [
                 "title": i.title, "when_text": i.whenText, "meet_text": i.meetText, "invite_text": i.inviteText,
                 "deadline": i.deadline, "cost_text": i.costText, "greenfee": i.greenfee, "course": i.course, "bus_text": i.busText, "program": i.program,
-                "reveal_details": i.revealDetails,
+                "reveal_details": i.revealDetails, "injuries_open": i.injuriesOpen ?? false,
             ])
         }
     }
@@ -382,6 +414,13 @@ struct GolfView: View {
                     MyGolfJournalCard(player: me)
                 }
 
+                if g.injuriesOpen == true {
+                    InjuryReportButton()
+                    if let inj = store.golfInjuries {
+                        GolfInjuryFeed(injuries: inj.injuries)
+                    }
+                }
+
                 if let players = g.players {
                     Heading(text: "Laget (\(players.count) av \(g.seats))", size: 20)
                     Text("Trykk på en pasient for å lese journalen.").font(.system(size: 13)).foregroundStyle(Theme.muted)
@@ -434,6 +473,7 @@ struct GolfAdminView: View {
                     .font(.system(size: 14, weight: .semibold))
 
                 invitedSection(a)
+                injurySection(a)
                 selectSection(a)
                 infoSection
             } else {
@@ -502,6 +542,37 @@ struct GolfAdminView: View {
         }
     }
 
+    // «Meld inn skade»: knappen er skjult for laget til Fredrik åpner legevakten.
+    @ViewBuilder
+    private func injurySection(_ a: GolfAdmin) -> some View {
+        Heading(text: "Meld inn skade", size: 20)
+        Toggle("Åpne legevakten for laget", isOn: Binding(
+            get: { a.info.injuriesOpen ?? false },
+            set: { on in
+                // Lagrer bare bryteren, ikke tekst du holder på å endre lenger ned.
+                var next = a.info
+                next.injuriesOpen = on
+                info?.injuriesOpen = on
+                let toSave = next
+                Task { _ = await store.saveGolfInfo(toSave) }
+            }
+        ))
+        .tint(Theme.red)
+        Text("Når legevakten er åpen, får de som har sagt ja en knapp i Golf-fanen der de sender inn bilder av hverandre. Bare de og du ser bildene, og ingen får varsel.")
+            .font(.system(size: 13)).foregroundStyle(Theme.muted)
+        NavigationLink { GolfInjuriesHostView() } label: {
+            HStack {
+                Label("Skademeldinger (\(a.injuries ?? 0))", systemImage: "bandage")
+                    .font(.system(size: 15, weight: .semibold))
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(Theme.muted)
+            }
+            .foregroundStyle(Theme.ink)
+            .card()
+        }
+        .buttonStyle(.plain)
+    }
+
     // Gjester som ikke er valgt ennå.
     @ViewBuilder
     private func selectSection(_ a: GolfAdmin) -> some View {
@@ -568,5 +639,177 @@ struct GolfAdminView: View {
         case "declined": return "Takket nei"
         default: return status
         }
+    }
+}
+
+// MARK: - Meld inn skade
+
+struct GolfPatient: Decodable, Identifiable, Equatable {
+    let id: Int
+    let name: String
+    let photoUrl: String?
+    var firstName: String { name.components(separatedBy: " ").first ?? name }
+}
+
+struct GolfInjury: Decodable, Identifiable, Equatable {
+    let id: Int
+    let reporter: String
+    let patient: GolfPatient?
+    let mediaUrl: String
+    let mediaType: String
+    let caption: String
+    let createdAt: String
+    let mine: Bool
+    let canDelete: Bool
+}
+
+/// Svaret fra /golf/injuries. Er legevakten stengt, er listene tomme for alle utenom Fredrik.
+struct GolfInjuries: Decodable, Equatable {
+    let open: Bool
+    let patients: [GolfPatient]
+    let injuries: [GolfInjury]
+}
+
+/// Den hemmelige knappen i Golf-fanen på festkvelden.
+struct InjuryReportButton: View {
+    @State private var open = false
+    var body: some View {
+        Button { open = true } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "bandage.fill").font(.system(size: 28))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Meld inn skade").font(Theme.title(20).weight(.semibold))
+                    Text("Ta bilde av en pasient. Bare laget ser det.").font(.system(size: 14)).opacity(0.85)
+                }
+                Spacer()
+                Image(systemName: "camera.fill")
+            }
+            .redCard()
+        }
+        .buttonStyle(.plain)
+        .sheet(isPresented: $open) { InjuryReportView() }
+    }
+}
+
+/// Skjemaet: bilde, hvem det gjelder og en kort diagnose.
+struct InjuryReportView: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var media: PickedMedia?
+    @State private var patientId: Int?
+    @State private var caption = ""
+    @State private var saving = false
+
+    var body: some View {
+        Screen(title: "Meld inn skade", eyebrow: "Legevakten · bare for laget") {
+            MediaPickerField(media: $media)
+
+            Text("Hvem gjelder det?").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.brown)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(store.golfInjuries?.patients ?? []) { p in
+                        Button { patientId = patientId == p.id ? nil : p.id } label: {
+                            VStack(spacing: 4) {
+                                GuestAvatar(name: p.name, photoUrl: p.photoUrl, size: 52, zoomable: false)
+                                    .overlay(Circle().stroke(Theme.red, lineWidth: patientId == p.id ? 3 : 0))
+                                Text(p.firstName).font(.system(size: 12, weight: patientId == p.id ? .bold : .regular)).lineLimit(1)
+                            }
+                            .frame(width: 62)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(patientId == p.id ? .isSelected : [])
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+
+            TextField("Diagnose", text: $caption, prompt: fieldPrompt("Diagnose (valgfri), f.eks. «Akutt dansegulv-skade»"), axis: .vertical)
+                .lineLimit(1...4).field()
+
+            Button(saving ? (media?.isVideo == true ? "Laster opp video …" : "Sender …") : "Send til legevakten") {
+                guard let media else { return }
+                saving = true
+                Task {
+                    if await store.reportInjury(media: media, patientId: patientId, caption: caption) { dismiss() }
+                    saving = false
+                }
+            }
+            .buttonStyle(PrimaryButton(color: Theme.red))
+            .disabled(media == nil || saving)
+            Button("Avbryt") { dismiss() }.buttonStyle(OutlineButton())
+        }
+        .task { if store.golfInjuries == nil { await store.loadGolfInjuries() } }
+    }
+}
+
+/// Skadeprotokollen: alle meldingene, nyeste først.
+struct GolfInjuryFeed: View {
+    @EnvironmentObject var store: Store
+    let injuries: [GolfInjury]
+    @State private var deleting: GolfInjury?
+
+    var body: some View {
+        Heading(text: "Skadeprotokollen", size: 20)
+        if injuries.isEmpty {
+            Text("Ingen skader meldt ennå. Det varer neppe lenge.")
+                .font(.system(size: 14)).foregroundStyle(Theme.muted)
+        }
+        ForEach(injuries) { x in
+            VStack(alignment: .leading, spacing: 10) {
+                RemoteMedia(path: x.mediaUrl, type: x.mediaType, height: 260, zoomable: true)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                HStack(spacing: 10) {
+                    if let p = x.patient {
+                        GuestAvatar(name: p.name, photoUrl: p.photoUrl, size: 30, zoomable: false)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(x.patient.map { "Pasient: \($0.name)" } ?? "Ukjent pasient")
+                            .font(.system(size: 15, weight: .semibold))
+                        Text("Meldt inn av \(x.mine ? "deg" : x.reporter) · \(relativeTime(x.createdAt))")
+                            .font(.system(size: 12)).foregroundStyle(Theme.muted)
+                    }
+                    Spacer()
+                    if x.canDelete {
+                        Button { deleting = x } label: { Image(systemName: "trash").font(.system(size: 17)) }
+                            .foregroundStyle(Theme.muted)
+                            .accessibilityLabel("Slett skademeldingen")
+                    }
+                }
+                if !x.caption.isEmpty {
+                    Text(x.caption).font(Theme.title(18))
+                }
+            }
+            .card()
+        }
+        .confirmationDialog("Slette bildet?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible) {
+            Button("Slett", role: .destructive) {
+                if let d = deleting { Task { await store.deleteInjury(d.id) } }
+            }
+        } message: {
+            Text("Bildet forsvinner for hele laget.")
+        }
+    }
+}
+
+/// Fredriks oversikt over skademeldingene. Han ser dem også når legevakten er stengt, og kan slette alle.
+struct GolfInjuriesHostView: View {
+    @EnvironmentObject var store: Store
+    @State private var reporting = false
+
+    var body: some View {
+        Screen(title: "Skademeldinger", eyebrow: "Golf-repair · legevakten") {
+            if let inj = store.golfInjuries {
+                Text(inj.open ? "Legevakten er åpen. Laget ser bildene." : "Legevakten er stengt. Bare du ser bildene nå.")
+                    .font(.system(size: 14, weight: .semibold))
+                Button("Meld inn skade selv") { reporting = true }.buttonStyle(PrimaryButton(color: Theme.red))
+                GolfInjuryFeed(injuries: inj.injuries)
+            } else {
+                ProgressView().frame(maxWidth: .infinity)
+            }
+        }
+        .task { await store.loadGolfInjuries() }
+        .refreshable { await store.loadGolfInjuries() }
+        .sheet(isPresented: $reporting) { InjuryReportView().environmentObject(store) }
     }
 }
