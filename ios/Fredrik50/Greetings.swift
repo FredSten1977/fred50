@@ -140,7 +140,7 @@ struct GreetingWriteView: View {
                 }
             }
         } message: {
-            Text("Den tas ut av Fredriks hilsenbok, men blir tatt vare på i minneboken hans.")
+            Text("Den tas ut av Fredriks hilsenbok.")
         }
     }
 
@@ -185,7 +185,6 @@ struct GreetingWriteView: View {
             }
             .buttonStyle(PrimaryButton(color: Theme.red))
             .disabled(saving || (draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty))
-            MemoryBookNotice()
             if mine != nil {
                 Button("Avbryt") { resetDraft(); editing = false; hideKeyboard() }
                     .buttonStyle(OutlineButton())

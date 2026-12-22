@@ -80,15 +80,6 @@ struct MemoryBookView: View {
     }
 }
 
-/// Kort opplysning til gjestene der de deler og sletter: alt havner i Fredriks minnebok.
-struct MemoryBookNotice: View {
-    var body: some View {
-        Label("Det du deler, blir tatt vare på i Fredriks minnebok, også hvis du sletter det.", systemImage: "books.vertical")
-            .font(.system(size: 12))
-            .foregroundStyle(Theme.muted)
-    }
-}
-
 /// Viser minneboken. Bilder og video hentes fra /media/ på serveren.
 private struct MemoryBookWeb: UIViewRepresentable {
     let html: String
