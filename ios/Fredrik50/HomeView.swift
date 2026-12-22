@@ -7,6 +7,7 @@ struct HomeView: View {
     @EnvironmentObject var store: Store
     @State private var declineText = ""
     @State private var askDecline = false
+    @State private var showMyPhoto = false
 
     var body: some View {
         ScrollView {
@@ -27,6 +28,11 @@ struct HomeView: View {
                             .font(.system(size: 15)).bevelCard()
                     }
                     SpeechLiveCard()
+                    // Til gjesten har lagt inn et bilde av seg selv. Ligger over sveipekortene
+                    // så det synes uten å skrolle. Etterpå byttes bildet via avataren øverst.
+                    if store.guest?.photoUrl == nil && store.rsvp != .declined {
+                        MyPhotoCard()
+                    }
                 }
                 .padding(.horizontal, 22)
 
@@ -35,11 +41,6 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     if let latest = store.broadcasts.first {
                         PinnedNote(time: relativeTime(latest.createdAt), text: latest.body)
-                    }
-
-                    // Til gjesten har lagt inn et bilde av seg selv. Etterpå byttes det i Gjestelisten.
-                    if store.guest?.photoUrl == nil && store.rsvp != .declined {
-                        MyPhotoCard()
                     }
 
                     if !store.isHost {
@@ -96,18 +97,47 @@ struct HomeView: View {
 
     private var header: some View {
         HStack(alignment: .bottom) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("VELKOMMEN, \((store.guest?.firstName ?? "").uppercased())")
-                    .font(.system(size: 12, weight: .semibold)).tracking(3)
-                    .foregroundStyle(Theme.brown)
-                Text("Fredrik\nfyller")
-                    .font(Theme.title(34).weight(.bold))
+            VStack(alignment: .leading, spacing: 10) {
+                // Eget profilbilde alltid synlig: trykk for å legge inn, bytte eller fjerne det.
+                Button { showMyPhoto = true } label: {
+                    GuestAvatar(name: store.guest?.name ?? "", photoUrl: store.guest?.photoUrl, size: 44, zoomable: false)
+                        .overlay(alignment: .bottomTrailing) {
+                            Image(systemName: store.guest?.photoUrl == nil ? "plus.circle.fill" : "pencil.circle.fill")
+                                .font(.system(size: 16))
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(Theme.cream, Theme.red)
+                                .offset(x: 3, y: 3)
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(store.guest?.photoUrl == nil ? "Legg til profilbilde" : "Bytt profilbilde")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("VELKOMMEN, \((store.guest?.firstName ?? "").uppercased())")
+                        .font(.system(size: 12, weight: .semibold)).tracking(3)
+                        .foregroundStyle(Theme.brown)
+                    Text("Fredrik\nfyller")
+                        .font(Theme.title(34).weight(.bold))
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Fredrik fyller 50")
             }
             Spacer()
             EmbossedFifty()
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Fredrik fyller 50")
+        .sheet(isPresented: $showMyPhoto) {
+            VStack(alignment: .leading, spacing: 16) {
+                MyPhotoCard()
+                Button("Ferdig") { showMyPhoto = false }
+                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.muted)
+                    .frame(maxWidth: .infinity)
+                Spacer(minLength: 0)
+            }
+            .padding(22)
+            .foregroundStyle(Theme.ink)
+            .background(Theme.cream.ignoresSafeArea())
+            .presentationDetents([.medium])
+            .environmentObject(store)
+        }
     }
 
     // MARK: Avmelding
