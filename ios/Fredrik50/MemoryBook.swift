@@ -15,12 +15,16 @@ struct MemoryBookView: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 ScreenHeader(title: "Minnebok", eyebrow: "Bare for Fredrik")
+                NavigationLink { MemoryFilmView() } label: {
+                    Label("Spill av minnefilmen", systemImage: "film")
+                }
+                .buttonStyle(OutlineButton())
                 if let zip {
                     ShareLink(item: zip) {
                         Label("Lagre eller del zip-filen", systemImage: "square.and.arrow.up")
                     }
                     .buttonStyle(PrimaryButton(color: Theme.red))
-                    Text("Velg «Arkiver i Filer» eller send den til Macen. Pakk ut og åpne index.html.")
+                    Text("Velg «Arkiver i Filer» eller send den til Macen. Pakk ut og åpne index.html. film.html spiller av minnefilmen.")
                         .font(.system(size: 13)).foregroundStyle(Theme.muted)
                 } else {
                     Button {
@@ -110,6 +114,9 @@ enum MemoryBookExport {
         try json.write(to: dir.appendingPathComponent("data.json"))
         let html = try await API.shared.data("/host/minnebok/side?offline=1")
         try html.write(to: dir.appendingPathComponent("index.html"))
+        // Minnefilmen: film.html spiller den av, film.json brukes av film/lag-film.py på Macen.
+        try await API.shared.data("/host/film").write(to: dir.appendingPathComponent("film.json"))
+        try await API.shared.data("/host/film/side?offline=1").write(to: dir.appendingPathComponent("film.html"))
 
         let keys = try JSONDecoder().decode(Index.self, from: json).media
         for (i, key) in keys.enumerated() {
@@ -134,4 +141,51 @@ enum MemoryBookExport {
         try? fm.removeItem(at: dir)
         return dest
     }
+}
+
+/// Minnefilmen: alle minnene i tidsrekkefølge, med bilder, video og tekst. Bare for verten.
+/// Spilles av i fullskjerm. Selve filmfilen (MP4) lages på Macen med film/lag-film.py.
+struct MemoryFilmView: View {
+    @State private var html: String?
+    @State private var error: String?
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if let html {
+                MemoryFilmWeb(html: html).ignoresSafeArea()
+            } else if let error {
+                Text(error).font(.system(size: 14)).foregroundStyle(.white).padding(24)
+            } else {
+                ProgressView().tint(.white)
+            }
+        }
+        .navigationTitle("Minnefilm")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.black, for: .navigationBar)
+        .toolbarColorScheme(.dark, for: .navigationBar)
+        .task {
+            do {
+                html = String(decoding: try await API.shared.data("/host/film/side"), as: UTF8.self)
+            } catch {
+                self.error = "Fikk ikke hentet filmen: \(error.localizedDescription)"
+            }
+        }
+    }
+}
+
+private struct MemoryFilmWeb: UIViewRepresentable {
+    let html: String
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
+        let web = WKWebView(frame: .zero, configuration: config)
+        web.isOpaque = false
+        web.backgroundColor = .black
+        web.scrollView.isScrollEnabled = false
+        web.loadHTMLString(html, baseURL: URL(string: API.baseURL))
+        return web
+    }
+    func updateUIView(_ web: WKWebView, context: Context) {}
 }

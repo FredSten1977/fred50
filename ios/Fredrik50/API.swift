@@ -69,6 +69,9 @@ final class API {
         req.timeoutInterval = 300
         if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         req.setValue(media.contentType, forHTTPHeaderField: "Content-Type")
+        // Til minnefilmen: når det ble tatt, og hvor lang videoen er.
+        if let taken = media.takenAt { req.setValue(ISO8601DateFormatter().string(from: taken), forHTTPHeaderField: "X-Taken-At") }
+        if let d = media.duration { req.setValue(String(format: "%.1f", d), forHTTPHeaderField: "X-Duration") }
         req.httpBody = media.data
         return try await send(req)
     }
