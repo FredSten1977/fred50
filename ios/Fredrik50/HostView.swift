@@ -27,7 +27,7 @@ struct HostView: View {
             NavigationLink { GuestsView() } label: { hostRow("Gjester og koder", "Legg til gjester, hver får sin kode", "person.2") }
             NavigationLink { GuestListView() } label: { hostRow("Gjestelisten", "Skriv 2–3 setninger om hver gjest", "person.3") }
             NavigationLink { InfoView() } label: { hostRow("Praktisk info", "Slik gjestene ser den", "mappin.and.ellipse") }
-            NavigationLink { GolfAdminView() } label: { hostRow("Golf-repair", golfSummary, "figure.golf") }
+            NavigationLink { GolfAdminView() } label: { hostRow("Golf-repair", golfSummary, "cross.case.fill") }
         }
         .task {
             await store.loadGuests()
@@ -47,8 +47,8 @@ struct HostView: View {
         }
     }
     private var golfSummary: String {
-        guard let a = store.golfAdmin else { return "Hemmelig invitasjon til utvalgte" }
-        return "\(a.counts.accepted) av \(a.seats) har sagt ja"
+        guard let a = store.golfAdmin else { return "Hemmelig timeinnkalling til utvalgte" }
+        return "\(a.counts.accepted) av \(a.seats) pasienter innlagt"
     }
     private var greetingSummary: String {
         switch store.greetings.count {

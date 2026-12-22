@@ -221,10 +221,11 @@ struct GolfInviteCard: View {
         if let g = store.golf, !g.isAccepted {
             Button { open = true } label: {
                 HStack(spacing: 14) {
-                    Text("🤫").font(.system(size: 34))
+                    Image(systemName: "cross.case.fill").font(.system(size: 30))
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Du er utvalgt").font(Theme.title(20).weight(.semibold))
-                        Text("Innkalling fra Fredrik, bare til deg. Trykk for å åpne.").font(.system(size: 14)).opacity(0.85)
+                        Text("TIMEINNKALLING").font(.system(size: 12, weight: .semibold)).tracking(2).opacity(0.8)
+                        Text("Du er innkalt til behandling").font(Theme.title(20).weight(.semibold))
+                        Text("Fra Dr. Fredrik, bare til deg. Trykk for å åpne.").font(.system(size: 14)).opacity(0.85)
                     }
                     Spacer()
                     Image(systemName: "chevron.right")
@@ -245,52 +246,71 @@ struct GolfInviteView: View {
     @State private var confirmNo = false
 
     var body: some View {
-        Screen(title: golf.title, eyebrow: "Du er utvalgt") {
+        Screen(title: golf.title, eyebrow: "Timeinnkalling · konfidensielt") {
             HoldTheDateCard(golf: golf)
 
-            Text(golf.inviteText).font(.system(size: 16)).card()
+            ClinicReferral(text: golf.inviteText, stamp: "Innkalt")
 
             GolfCostLine(golf: golf)
 
-            Text("Påmeldingen er bindende. \(max(golf.seats - golf.seatsTaken, 0)) av \(golf.seats) plasser er ledige.")
+            Text("Timen er bindende. \(max(golf.seats - golf.seatsTaken, 0)) av \(golf.seats) senger er ledige.")
                 .font(.system(size: 14)).foregroundStyle(Theme.muted)
 
-            Button("Jeg er med!") { confirmYes = true }
+            Button("Jeg møter til behandling") { confirmYes = true }
                 .buttonStyle(PrimaryButton(color: Theme.red))
                 .disabled(golf.seatsTaken >= golf.seats)
-            Button("Nei takk") { confirmNo = true }
+            Button("Nei takk, jeg er frisk") { confirmNo = true }
                 .buttonStyle(OutlineButton())
         }
-        .confirmationDialog("Bindende påmelding", isPresented: $confirmYes, titleVisibility: .visible) {
-            Button("Ja, meld meg på") {
+        .confirmationDialog("Bindende timeavtale", isPresented: $confirmYes, titleVisibility: .visible) {
+            Button("Ja, sett meg opp") {
                 Task { if await store.respondGolf(accept: true) { dismiss() } }
             }
         } message: {
-            Text("Du kan ikke melde deg av selv etterpå. Fredrik bestiller buss og plass til deg.")
+            Text("Timen kan ikke avbestilles etterpå. Dr. Fredrik bestiller transport og seng til deg.")
         }
-        .confirmationDialog("Takke nei?", isPresented: $confirmNo, titleVisibility: .visible) {
-            Button("Takk nei", role: .destructive) {
+        .confirmationDialog("Avbestille timen?", isPresented: $confirmNo, titleVisibility: .visible) {
+            Button("Avbestill", role: .destructive) {
                 Task { if await store.respondGolf(accept: false) { dismiss() } }
             }
         } message: {
-            Text("Invitasjonen forsvinner, og plassen går til en annen.")
+            Text("Innkallingen forsvinner, og sengen går til neste på ventelisten.")
         }
     }
 }
 
-/// «Hold av dagen»: det viktigste, øverst i invitasjonen og i Golf-fanen.
+/// «Hold av dagen» som et timekort fra klinikken: det viktigste, øverst i invitasjonen og i Golf-fanen.
+/// Behandlingen og transportregelen står fast her, uansett hva invitasjonsteksten sier.
 struct HoldTheDateCard: View {
     let golf: GolfState
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("HOLD AV DAGEN").font(.system(size: 12, weight: .semibold)).tracking(3).opacity(0.75)
-            Text(golf.whenText).font(Theme.title(26).weight(.bold))
-            Label(golf.meetText, systemImage: "mappin.and.ellipse").font(.system(size: 15, weight: .semibold))
-            if !golf.deadline.isEmpty {
-                Label(golf.deadline, systemImage: "hourglass").font(.system(size: 14)).opacity(0.85)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                ClinicCross(size: 22)
+                Text("TIMEKORT · HOLD AV DAGEN").font(.system(size: 12, weight: .bold)).tracking(2).foregroundStyle(Theme.red)
+                Spacer()
             }
+            Text(golf.whenText).font(Theme.title(26).weight(.bold))
+            row("mappin.and.ellipse", "Oppmøte", golf.meetText)
+            row("pills.fill", "Behandling", "Golf og alkohol")
+            row("car.side.fill", "Transport", "Pasienten skal ikke kjøre selv")
+            if !golf.deadline.isEmpty {
+                Label(golf.deadline, systemImage: "hourglass").font(.system(size: 14)).foregroundStyle(Theme.muted)
+            }
+            PulseLine().stroke(Theme.red.opacity(0.55), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
+                .frame(height: 16).accessibilityHidden(true)
         }
-        .oliveCard(padding: 20)
+        .clinicCard(padding: 20)
+    }
+
+    private func row(_ icon: String, _ title: String, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: icon).font(.system(size: 14)).foregroundStyle(Theme.red).frame(width: 20)
+            Text(title.uppercased()).font(.system(size: 11, weight: .semibold)).tracking(1.5).foregroundStyle(Theme.brown)
+                .frame(width: 92, alignment: .leading)
+            Text(text).font(.system(size: 15, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -347,25 +367,30 @@ struct GolfJournalView: View {
             HStack {
                 Spacer()
                 GuestAvatar(name: player.name, photoUrl: player.photoUrl, size: 140)
+                    .overlay(alignment: .bottomTrailing) { ClinicCross(size: 36).offset(x: -4, y: -4) }
                 Spacer()
             }
-            if let j = player.journal {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        Label("LEGEVAKTEN · VERKSTEDET", systemImage: "cross.case.fill")
-                            .font(.system(size: 12, weight: .semibold)).tracking(1.5).foregroundStyle(Theme.red)
-                        Spacer()
-                        Text("Dr. Fredrik").font(.system(size: 12, design: .serif).italic()).foregroundStyle(Theme.muted)
-                    }
+            VStack(alignment: .leading, spacing: 14) {
+                ClinicLetterhead(subtitle: "Pasientjournal · golf-repair")
+                HStack {
+                    Text(patientNumber(player.id)).font(.system(size: 12, weight: .semibold, design: .monospaced)).foregroundStyle(Theme.muted)
+                    Spacer()
+                    ClinicStamp(text: player.journal == nil ? "Observeres" : "Innlagt", size: 13)
+                }
+                if let j = player.journal {
                     entry("Diagnose", j.diagnosis)
                     entry("Prognose", j.prognosis)
                     entry("Behandling", j.treatment)
+                } else {
+                    Text("Journalen er ikke skrevet ennå. Pasienten er under observasjon.")
+                        .font(.system(size: 15)).foregroundStyle(Theme.muted)
                 }
-                .card()
-            } else {
-                Text("Journalen er ikke skrevet ennå. Pasienten er under observasjon.")
-                    .font(.system(size: 15)).foregroundStyle(Theme.muted).card()
+                HStack {
+                    Spacer()
+                    Text("Sign. Dr. Fredrik, overlege").font(.system(size: 13, design: .serif).italic()).foregroundStyle(Theme.muted)
+                }
             }
+            .clinicCard()
             Button("Lukk") { dismiss() }.buttonStyle(OutlineButton())
         }
     }
@@ -391,7 +416,7 @@ struct MyGolfJournalCard: View {
                 HStack(spacing: 14) {
                     Image(systemName: "cross.case.fill").font(.system(size: 28))
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Din journal").font(.system(size: 12, weight: .semibold)).tracking(2).opacity(0.8)
+                        Text("DIN JOURNAL · \(patientNumber(player.id))").font(.system(size: 12, weight: .semibold)).tracking(2).opacity(0.8)
                         Text(j.diagnosis).font(Theme.title(19).weight(.semibold)).multilineTextAlignment(.leading)
                     }
                     Spacer()
@@ -423,7 +448,7 @@ struct GolfJournalEditor: View {
                 .font(.system(size: 14)).foregroundStyle(Theme.muted)
             field("Diagnose", "F.eks. «Kronisk slice»", $j.diagnosis, lines: 2...5)
             field("Prognose", "F.eks. «Dårlig»", $j.prognosis, lines: 1...3)
-            field("Behandling (valgfri)", "F.eks. «Ni hull og en pils»", $j.treatment, lines: 2...5)
+            field("Behandling (valgfri)", "F.eks. «Ni hull og en pils, tas med mat»", $j.treatment, lines: 2...5)
             Button("Lagre journalen") {
                 Task { if await store.saveGolfJournal(guestId: invite.guestId, j) { dismiss() } }
             }
@@ -446,7 +471,7 @@ struct GolfView: View {
     @EnvironmentObject var store: Store
 
     var body: some View {
-        Screen(title: store.golf?.title ?? "Golf-repair", eyebrow: "Hemmelig · bare for laget") {
+        Screen(title: store.golf?.title ?? "Golf-repair", eyebrow: "Klinikken · taushetsplikt") {
             if let g = store.golf {
                 GolfDischargeSection(golf: g)
                 // Søndag morgen: legevakten øverst.
@@ -467,19 +492,19 @@ struct GolfView: View {
                 }
 
                 if let players = g.players {
-                    Heading(text: "Med på turen (\(players.count) av \(g.seats))", size: 20)
+                    Heading(text: "Innlagte pasienter (\(players.count) av \(g.seats))", size: 20)
                     Text("Trykk på en pasient for å lese journalen.").font(.system(size: 13)).foregroundStyle(Theme.muted)
                     GolfTeamGrid(players: players)
                 }
 
-                Text(g.inviteText).font(.system(size: 16)).card()
+                ClinicReferral(text: g.inviteText, stamp: "Innlagt")
 
-                detail("Buss", g.busText, "bus")
-                detail("Program", g.program, "list.bullet")
+                detail("Pasienttransport", g.busText, "bus.fill")
+                detail("Behandlingsplan", g.program, "list.clipboard")
 
                 GolfCostLine(golf: g)
 
-                Text("Hold det hemmelig for de andre gjestene. 🤫")
+                Text("Taushetsplikt: ikke et ord til de andre gjestene. 🤫")
                     .font(.system(size: 14)).foregroundStyle(Theme.muted)
             }
         }
@@ -491,7 +516,7 @@ struct GolfView: View {
     private func detail(_ title: String, _ text: String?, _ icon: String) -> some View {
         if let text, !text.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Label(title, systemImage: icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.brown)
+                Label(title.uppercased(), systemImage: icon).font(.system(size: 12, weight: .semibold)).tracking(1.5).foregroundStyle(Theme.red)
                 Text(text).font(.system(size: 16))
             }
             .card()
@@ -511,9 +536,9 @@ struct GolfAdminView: View {
     @State private var journalFor: GolfInvite?
 
     var body: some View {
-        Screen(title: "Golf-repair", eyebrow: "Hemmelig · bare for Fredrik") {
+        Screen(title: "Golf-repair", eyebrow: "Overlegens kontor · bare for Fredrik") {
             if let a = store.golfAdmin {
-                Text("\(a.counts.accepted) av \(a.seats) har sagt ja · \(a.counts.invited) har ikke svart · \(a.counts.declined) takket nei")
+                Text("\(a.counts.accepted) av \(a.seats) innlagt · \(a.counts.invited) har ikke svart · \(a.counts.declined) avbestilte")
                     .font(.system(size: 14, weight: .semibold))
 
                 NavigationLink { GolfDischargeAdminView() } label: {
@@ -540,12 +565,12 @@ struct GolfAdminView: View {
         }
         .refreshable { await store.loadGolfAdmin() }
         .sheet(item: $journalFor) { inv in GolfJournalEditor(invite: inv).environmentObject(store) }
-        .confirmationDialog("Sende invitasjonen?", isPresented: $confirmSend, titleVisibility: .visible) {
+        .confirmationDialog("Sende innkallingen?", isPresented: $confirmSend, titleVisibility: .visible) {
             Button("Send til \(store.golfAdmin?.counts.selected ?? 0) valgte") {
                 Task { sentCount = await store.sendGolfInvites() }
             }
         } message: {
-            Text("Bare de valgte får et varsel («Du er utvalgt 🤫 Åpne appen.») og ser invitasjonen. Ingen andre merker noe.")
+            Text("Bare de valgte får et varsel («Du er innkalt 🩺») og ser innkallingen. Ingen andre merker noe.")
         }
         .confirmationDialog("Fjerne \(removing?.name ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                             titleVisibility: .visible) {
@@ -561,7 +586,7 @@ struct GolfAdminView: View {
     @ViewBuilder
     private func invitedSection(_ a: GolfAdmin) -> some View {
         if !a.invites.isEmpty {
-            Heading(text: "Invitert", size: 20)
+            Heading(text: "Innkalt", size: 20)
             ForEach(a.invites) { inv in
                 HStack(spacing: 12) {
                     GuestAvatar(name: inv.name, photoUrl: inv.photoUrl, size: 36, zoomable: false)
@@ -586,7 +611,7 @@ struct GolfAdminView: View {
             Text("Trykk på \(Image(systemName: "cross.case")) for å skrive pasientjournalen. Deltakerne ser den i Golf-fanen.")
                 .font(.system(size: 13)).foregroundStyle(Theme.muted)
             if a.counts.selected > 0 {
-                Button("Send invitasjon til \(a.counts.selected) valgte") { confirmSend = true }
+                Button("Send innkalling til \(a.counts.selected) valgte") { confirmSend = true }
                     .buttonStyle(PrimaryButton(color: Theme.red))
             }
             if let sentCount {
@@ -631,8 +656,8 @@ struct GolfAdminView: View {
     private func selectSection(_ a: GolfAdmin) -> some View {
         let taken = Set(a.invites.map(\.guestId))
         let rest = store.guests.filter { !$0.isHost && !taken.contains($0.id) }
-        Heading(text: "Velg gjester", size: 20)
-        Text("Trykk på en gjest for å velge ham. Ingenting sendes før du trykker «Send invitasjon».")
+        Heading(text: "Velg pasienter", size: 20)
+        Text("Trykk på en gjest for å velge ham. Ingenting sendes før du trykker «Send innkalling».")
             .font(.system(size: 14)).foregroundStyle(Theme.muted)
         ForEach(rest) { g in
             Button { Task { await store.selectGolfGuest(g.id) } } label: {
@@ -652,7 +677,14 @@ struct GolfAdminView: View {
     @ViewBuilder
     private var infoSection: some View {
         if let binding = Binding($info) {
-            Heading(text: "Invitasjonen", size: 20)
+            Heading(text: "Innkallingen", size: 20)
+            Text("Timekortet viser alltid «Behandling: Golf og alkohol» og «Pasienten skal ikke kjøre selv», i tillegg til tid og oppmøte.")
+                .font(.system(size: 13)).foregroundStyle(Theme.muted)
+            Button("Fyll inn forslag til klinikktekst") {
+                info?.title = ClinicCopy.title
+                info?.inviteText = ClinicCopy.inviteText
+            }
+            .buttonStyle(OutlineButton(color: Theme.red))
             field("Tittel", binding.title)
             field("Når", binding.whenText)
             field("Oppmøte", binding.meetText)
@@ -687,9 +719,9 @@ struct GolfAdminView: View {
     private func label(_ status: String) -> String {
         switch status {
         case "selected": return "Valgt, ikke sendt"
-        case "invited": return "Invitert, har ikke svart"
-        case "accepted": return "Er med ⛳️"
-        case "declined": return "Takket nei"
+        case "invited": return "Innkalt, har ikke svart"
+        case "accepted": return "Innlagt 🩺"
+        case "declined": return "Avbestilte timen"
         default: return status
         }
     }
@@ -705,7 +737,7 @@ struct GolfBusReveal: View {
     var body: some View {
         if let course = golf.course, !course.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Label("Banen", systemImage: "flag.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.red)
+                Label("BEHANDLINGSSTED", systemImage: "flag.fill").font(.system(size: 12, weight: .semibold)).tracking(1.5).foregroundStyle(Theme.red)
                 Text(course).font(Theme.title(24).weight(.bold))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -713,7 +745,7 @@ struct GolfBusReveal: View {
         }
 
         if let teams = golf.teams, !teams.isEmpty {
-            Heading(text: "Lagene", size: 20)
+            Heading(text: "Behandlingsteamene", size: 20)
             ForEach(teams) { team in
                 let mine = team.id == golf.myTeamId
                 VStack(alignment: .leading, spacing: 10) {
@@ -721,7 +753,7 @@ struct GolfBusReveal: View {
                         Text(team.title).font(.system(size: 17, weight: .bold))
                         Spacer()
                         if mine {
-                            Text("Ditt lag").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                            Text("Ditt team").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
                                 .padding(.horizontal, 8).padding(.vertical, 3).background(Capsule().fill(Theme.red))
                         }
                     }
@@ -744,8 +776,8 @@ struct GolfBusReveal: View {
         let waitingTeams = golf.teamsAnnounced != true
         let waitingCourse = golf.courseRevealed != true
         if waitingTeams || waitingCourse {
-            let what = waitingTeams && waitingCourse ? "Lagene og banen" : waitingTeams ? "Lagene" : "Banen"
-            Label("\(what) kunngjøres på bussen. 🚌", systemImage: "lock.fill")
+            let what = waitingTeams && waitingCourse ? "Behandlingsteam og behandlingssted" : waitingTeams ? "Behandlingsteamene" : "Behandlingsstedet"
+            Label("\(what) avsløres i sykebussen. 🚑", systemImage: "lock.fill")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Theme.brown)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -954,7 +986,7 @@ struct InjuryReportButton: View {
                 Image(systemName: "bandage.fill").font(.system(size: 28))
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Meld inn skade").font(Theme.title(20).weight(.semibold))
-                    Text("Ta bilde av en pasient. Bare laget ser det.").font(.system(size: 14)).opacity(0.85)
+                    Text("Dokumenter skaden med bilde. Bare pasientene ser det.").font(.system(size: 14)).opacity(0.85)
                 }
                 Spacer()
                 Image(systemName: "camera.fill")
@@ -976,10 +1008,10 @@ struct InjuryReportView: View {
     @State private var saving = false
 
     var body: some View {
-        Screen(title: "Meld inn skade", eyebrow: "Legevakten · bare for laget") {
+        Screen(title: "Meld inn skade", eyebrow: "Legevakten · skademelding") {
             MediaPickerField(media: $media)
 
-            Text("Hvem gjelder det?").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.brown)
+            Text("Hvem er pasienten?").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.brown)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {
                     ForEach(store.golfInjuries?.patients ?? []) { p in
@@ -1026,7 +1058,7 @@ struct GolfInjuryFeed: View {
     var body: some View {
         Heading(text: "Skadeprotokollen", size: 20)
         if injuries.isEmpty {
-            Text("Ingen skader meldt ennå. Det varer neppe lenge.")
+            Text("Ingen skader meldt ennå. Legen anser det som et tidsspørsmål.")
                 .font(.system(size: 14)).foregroundStyle(Theme.muted)
         }
         ForEach(injuries) { x in
@@ -1086,5 +1118,114 @@ struct GolfInjuriesHostView: View {
         .task { await store.loadGolfInjuries() }
         .refreshable { await store.loadGolfInjuries() }
         .sheet(isPresented: $reporting) { InjuryReportView().environmentObject(store) }
+    }
+}
+
+// MARK: - Klinikkpreg
+
+/// Forslag til tekst som Fredrik kan fylle inn i Vert › Golf-repair og rette på før han lagrer.
+enum ClinicCopy {
+    static let title = "Golf-repair"
+    static let inviteText = "Dr. Fredrik har gått gjennom lørdagen din og kaller deg inn til behandling dagen derpå. Diagnose: lørdagen. Resten er underlagt taushetsplikt, også overfor de andre gjestene."
+}
+
+/// Pasientnummeret i journalen, f.eks. «PAS.NR. 50-012».
+func patientNumber(_ id: Int) -> String { String(format: "PAS.NR. 50-%03d", id) }
+
+/// Hvitt kors på rød flate, klinikkens merke.
+struct ClinicCross: View {
+    var size: CGFloat = 24
+    var body: some View {
+        Image(systemName: "cross.fill")
+            .font(.system(size: size * 0.55, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).fill(Theme.red))
+            .accessibilityHidden(true)
+    }
+}
+
+/// EKG-kurve: flat linje med ett hjerteslag på midten.
+struct PulseLine: Shape {
+    func path(in r: CGRect) -> Path {
+        let points: [(CGFloat, CGFloat)] = [
+            (0.36, 0), (0.40, -0.18), (0.44, 0), (0.48, 0), (0.50, 0.3), (0.54, -0.5),
+            (0.57, 0.45), (0.60, 0), (0.67, 0), (0.71, -0.2), (0.75, 0), (1, 0),
+        ]
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX, y: r.midY))
+        for (x, y) in points { p.addLine(to: CGPoint(x: r.minX + r.width * x, y: r.midY + r.height * y)) }
+        return p
+    }
+}
+
+/// Brevhodet på klinikkens skjemaer: kors, navn og EKG-kurve.
+struct ClinicLetterhead: View {
+    var subtitle: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                ClinicCross(size: 26)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("DR. FREDRIKS KLINIKK").font(.system(size: 12, weight: .bold)).tracking(2).foregroundStyle(Theme.red)
+                    Text(subtitle).font(.system(size: 12, design: .serif).italic()).foregroundStyle(Theme.muted)
+                }
+                Spacer()
+            }
+            PulseLine().stroke(Theme.red.opacity(0.55), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
+                .frame(height: 14).accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Et rødt stempel, som på et skjema.
+struct ClinicStamp: View {
+    let text: String
+    var size: CGFloat = 16
+    var body: some View {
+        Text(text.uppercased())
+            .font(.system(size: size, weight: .heavy, design: .monospaced)).tracking(2)
+            .foregroundStyle(Theme.red)
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .overlay(RoundedRectangle(cornerRadius: 5).stroke(Theme.red, lineWidth: 2.5))
+            .rotationEffect(.degrees(-7))
+            .opacity(0.85)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Invitasjonsteksten som en henvisning fra klinikken, med stempel i hjørnet.
+struct ClinicReferral: View {
+    let text: String
+    let stamp: String
+    var body: some View {
+        if !text.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                ClinicLetterhead(subtitle: "Henvisning til golf-repair")
+                Text(text).font(.system(size: 16)).fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .center) {
+                    ClinicStamp(text: stamp, size: 13)
+                    Spacer()
+                    Text("Sign. Dr. Fredrik, overlege").font(.system(size: 13, design: .serif).italic()).foregroundStyle(Theme.muted)
+                }
+            }
+            .clinicCard()
+        }
+    }
+}
+
+extension View {
+    /// Hvitt journalark med rød stripe øverst, hevet som de andre kortene.
+    func clinicCard(padding: CGFloat = 16, radius: CGFloat = 20) -> some View {
+        self.padding(padding)
+            .padding(.top, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .foregroundStyle(Theme.ink)
+            .background(Color.white)
+            .overlay(alignment: .top) { Rectangle().fill(Theme.red).frame(height: 6) }
+            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .bevel(cornerRadius: radius, light: 1, dark: Theme.paperDark)
+            .shadow(color: Theme.ink.opacity(0.22), radius: 10, y: 8)
     }
 }

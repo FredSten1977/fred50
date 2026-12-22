@@ -159,11 +159,7 @@ struct GolfDischargeView: View {
             }
 
             VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Label("LEGEVAKTEN · VERKSTEDET", systemImage: "cross.case.fill")
-                        .font(.system(size: 12, weight: .semibold)).tracking(1.5).foregroundStyle(Theme.red)
-                    Spacer()
-                }
+                ClinicLetterhead(subtitle: "Epikrise · golf-repair")
                 Text("FRISKMELDT")
                     .font(.system(size: 22, weight: .heavy)).tracking(4).foregroundStyle(Theme.red)
                     .padding(.horizontal, 12).padding(.vertical, 6)
@@ -179,11 +175,12 @@ struct GolfDischargeView: View {
                     Label(team.name, systemImage: "person.3.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.brown)
                 }
                 HStack {
+                    Text(patientNumber(discharge.guestId)).font(.system(size: 12, weight: .semibold, design: .monospaced)).foregroundStyle(Theme.muted)
                     Spacer()
-                    Text("Dr. Fredrik").font(.system(size: 15, design: .serif).italic()).foregroundStyle(Theme.muted)
+                    Text("Sign. Dr. Fredrik, overlege").font(.system(size: 15, design: .serif).italic()).foregroundStyle(Theme.muted)
                 }
             }
-            .card()
+            .clinicCard()
 
             Button("Lukk") { dismiss() }.buttonStyle(OutlineButton())
         }
