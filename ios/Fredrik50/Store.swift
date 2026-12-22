@@ -164,6 +164,8 @@ final class Store: ObservableObject {
     @Published var golf: GolfState?
     /// Vertens oversikt over golf-repair.
     @Published var golfAdmin: GolfAdmin?
+    /// «Meld inn skade»: bildene laget sender inn på festkvelden. Bare for verten og de som har sagt ja.
+    @Published var golfInjuries: GolfInjuries?
     /// Serverens klokke minus telefonens, så nedtellingen stemmer selv om klokkene er litt ulike.
     @Published var clockOffset: TimeInterval = 0
     @Published var error: String?
@@ -239,6 +241,7 @@ final class Store: ObservableObject {
         greetings = []
         golf = nil
         golfAdmin = nil
+        golfInjuries = nil
     }
 
     // MARK: Svar og meldinger
