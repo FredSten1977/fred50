@@ -30,8 +30,8 @@ CREATE TABLE golf_info (
 INSERT INTO golf_info (id, title, when_text, meet_text, invite_text, updated_at) VALUES (
   1,
   'Golf-repair',
-  'Søndag 25. april, ca. kl. 12–19',
-  'Oppmøte kl. 11:30 i Marstranderveien 18',
+  'Søndag 25. april',
+  'Oppmøte kl. 11:30 i Marstranderveien 18. Hjemme igjen ca. kl. 19.',
   'Innkalling til verksted. Diagnose: lørdagen. Behandling: golf og alkohol. Du skal ikke kjøre selv. Alt annet er en overraskelse. Påmeldingen er bindende, og hold det for deg selv!',
   '2026-12-22T00:00:00Z'
 );
