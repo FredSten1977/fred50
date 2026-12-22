@@ -60,7 +60,7 @@ struct HomeView: View {
                         }
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                             ForEach(Array(photos)) { p in
-                                RemoteMedia(path: p.mediaUrl, type: p.mediaType, height: 110)
+                                RemoteMedia(path: p.mediaUrl, type: p.mediaType, height: 110, zoomable: true)
                                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                     .shadow(color: Theme.ink.opacity(0.25), radius: 6, y: 4)
                             }
