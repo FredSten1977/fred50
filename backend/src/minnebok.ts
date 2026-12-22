@@ -450,7 +450,7 @@ export function renderMemoryBook(book: MemoryBook, mediaBase: string): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fredrik 50 – minnebok</title>
 <style>
-  :root { --red: #b3261e; --ink: #2a1d1a; --muted: #7a6a64; --cream: #fbf6ef; --card: #fff; --line: #eadfd3; }
+  :root { --red: #8f0e0e; --ink: #2f3a2c; --muted: #6f6a5c; --cream: #f4f0e8; --card: #fbf9f5; --line: #e0d5c3; }
   * { box-sizing: border-box; }
   body { margin: 0; font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; color: var(--ink); background: var(--cream); }
   header { padding: 40px 20px 24px; text-align: center; }
@@ -466,7 +466,7 @@ export function renderMemoryBook(book: MemoryBook, mediaBase: string): string {
   h3.sub { margin: 24px 0 8px; font-size: 19px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin: 10px 0; }
   .card.row, .card.guest { display: flex; gap: 14px; align-items: flex-start; }
-  .card.archived { background: #f6f1ea; }
+  .card.archived { background: #ece5d8; }
   .meta { color: var(--muted); font-size: 13px; }
   .text { white-space: pre-wrap; margin: 8px 0 0; }
   .reply { margin: 8px 0 0; padding: 8px 12px; border-left: 3px solid var(--red); background: var(--cream); white-space: pre-wrap; }
