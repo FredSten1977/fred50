@@ -7,6 +7,14 @@ import { type Env, type Route, HttpError, body, now, requireMe } from "./util";
 const b64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const b64urlText = (s: string) => b64url(new TextEncoder().encode(s));
 
+/** Bare de siste seks tegnene av et enhets-token, så loggen kan kobles til databasen uten å lekke hele tokenet. */
+export const tokenTail = (token: string) => `…${token.slice(-6)}`;
+
+/** Én loggrad per hendelse, som JSON, så den kan søkes i Workers Logs. */
+function logPush(event: string, fields: Record<string, unknown>) {
+  console.log(JSON.stringify({ push: event, ...fields }));
+}
+
 let cachedJwt: { token: string; issuedAt: number; keyId: string } | null = null;
 
 async function apnsJwt(env: Env): Promise<string> {
@@ -34,17 +42,22 @@ export async function sendPush(
 ) {
   if (!pushConfigured(env) || guestIds?.length === 0) return;
   const rows = guestIds
-    ? await env.DB.prepare(`SELECT token, environment FROM device_tokens WHERE guest_id IN (${guestIds.map(() => "?").join(",")})`)
+    ? await env.DB.prepare(`SELECT token, environment, guest_id FROM device_tokens WHERE guest_id IN (${guestIds.map(() => "?").join(",")})`)
         .bind(...guestIds)
-        .all<{ token: string; environment: string }>()
-    : await env.DB.prepare("SELECT token, environment FROM device_tokens").all<{ token: string; environment: string }>();
-  if (rows.results.length === 0) return;
+        .all<{ token: string; environment: string; guest_id: number }>()
+    : await env.DB.prepare("SELECT token, environment, guest_id FROM device_tokens").all<{ token: string; environment: string; guest_id: number }>();
+  if (rows.results.length === 0) {
+    logPush("send_none", { title: alert.title, guests: guestIds ?? "all" });
+    return;
+  }
   const jwt = await apnsJwt(env);
   const aps: Record<string, unknown> = { alert, sound: "default" };
   if (opts.important) aps["interruption-level"] = "time-sensitive";
   const payload = JSON.stringify({ aps, ...opts.data });
+  let ok = 0;
+  let failed = 0;
   await Promise.all(
-    rows.results.map(async ({ token, environment }) => {
+    rows.results.map(async ({ token, environment, guest_id }) => {
       const host = environment === "sandbox" ? "api.sandbox.push.apple.com" : "api.push.apple.com";
       const res = await fetch(`https://${host}/3/device/${token}`, {
         method: "POST",
@@ -57,16 +70,22 @@ export async function sendPush(
         },
         body: payload,
       });
-      if (res.status === 410 || res.status === 400) {
-        const reason = await res.text();
-        if (res.status === 410 || reason.includes("BadDeviceToken")) {
-          await env.DB.prepare("DELETE FROM device_tokens WHERE token = ?").bind(token).run();
-        }
-      } else if (!res.ok) {
-        console.error("APNs", res.status, await res.text());
+      if (res.ok) {
+        ok++;
+        return;
+      }
+      failed++;
+      const reason = await res.text();
+      const info = { guest_id, environment, token: tokenTail(token), status: res.status, reason, title: alert.title };
+      if (res.status === 410 || (res.status === 400 && reason.includes("BadDeviceToken"))) {
+        await env.DB.prepare("DELETE FROM device_tokens WHERE token = ?").bind(token).run();
+        logPush("token_deleted", info);
+      } else {
+        console.error(JSON.stringify({ push: "send_failed", ...info }));
       }
     }),
   );
+  logPush("sent", { title: alert.title, devices: rows.results.length, ok, failed });
 }
 
 export async function hostIds(env: Env): Promise<number[]> {
@@ -82,14 +101,24 @@ export const pushRoutes: Route[] = [
       const me = requireMe(ctx);
       const b = await body<{ token?: string; environment?: string }>(ctx.req);
       const token = (b.token ?? "").trim().toLowerCase();
-      if (!/^[0-9a-f]{32,200}$/.test(token)) throw new HttpError(400, "Ugyldig enhets-token");
+      if (!/^[0-9a-f]{32,200}$/.test(token)) {
+        logPush("register_rejected", { guest_id: me.id, length: token.length });
+        throw new HttpError(400, "Ugyldig enhets-token");
+      }
       const environment = b.environment === "sandbox" ? "sandbox" : "production";
+      const before = await ctx.env.DB.prepare("SELECT guest_id FROM device_tokens WHERE token = ?").bind(token).first<{ guest_id: number }>();
       await ctx.env.DB.prepare(
         `INSERT INTO device_tokens (token, guest_id, environment, updated_at) VALUES (?, ?, ?, ?)
          ON CONFLICT (token) DO UPDATE SET guest_id = excluded.guest_id, environment = excluded.environment, updated_at = excluded.updated_at`,
       )
         .bind(token, me.id, environment, now())
         .run();
+      logPush("registered", {
+        guest_id: me.id,
+        environment,
+        token: tokenTail(token),
+        state: !before ? "new" : before.guest_id === me.id ? "refreshed" : `moved_from_${before.guest_id}`,
+      });
       return { ok: true, push_enabled: pushConfigured(ctx.env) };
     },
   ],
