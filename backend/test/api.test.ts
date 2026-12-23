@@ -797,22 +797,22 @@ describe("golf-repair (hemmelig)", () => {
     expect(admin.json.counts).toEqual({ selected: 0, invited: 1, accepted: 0, declined: 1 });
   });
 
-  it("maks 16 plasser, og verten kan ikke invitere seg selv", async () => {
+  it("verten kan invitere 21, og alle kan si ja", async () => {
     const host = await app.login(HOST);
-    const extra = extraGuests(17);
+    const extra = extraGuests(21);
     expect((await app.call("POST", "/golf/admin/invitees", { token: host, body: { guest_ids: [ids(app)[HOST]] } })).status).toBe(400);
     await app.call("POST", "/golf/admin/invitees", { token: host, body: { guest_ids: extra.map((g) => g.id) } });
-    expect((await app.call("POST", "/golf/admin/send", { token: host })).status).toBe(400);
-    await app.call("DELETE", `/golf/admin/invitees/${extra[16].id}`, { token: host });
-    expect((await app.call("POST", "/golf/admin/send", { token: host })).json.sent).toBe(16);
-    // Den 17. kan ikke sende før noen har takket nei.
-    await app.call("POST", "/golf/admin/invitees", { token: host, body: { guest_ids: [extra[16].id] } });
-    expect((await app.call("POST", "/golf/admin/send", { token: host })).status).toBe(400);
-    for (const g of extra.slice(0, 16)) {
+    expect((await app.call("POST", "/golf/admin/send", { token: host })).json.sent).toBe(21);
+    for (const g of extra) {
       const t = await app.login(g.code);
+      // Appen gråer ut «Jeg er med!» når seats_taken >= seats, så seats må følge antall inviterte.
+      const before = (await app.call("GET", "/golf", { token: t })).json.golf;
+      expect(before.seats_taken).toBeLessThan(before.seats);
       expect((await app.call("POST", "/golf/respond", { token: t, body: { answer: "accept", binding_confirmed: true } })).status).toBe(200);
     }
-    expect((await app.call("GET", "/golf/admin", { token: host })).json.counts.accepted).toBe(16);
+    const admin = (await app.call("GET", "/golf/admin", { token: host })).json;
+    expect(admin.counts).toMatchObject({ accepted: 21, invited: 0 });
+    expect(admin.seats).toBe(21);
   });
 
   describe("legevakten søndag morgen", () => {
