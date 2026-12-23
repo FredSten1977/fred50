@@ -1,3 +1,4 @@
+import { archiveMedia, deleteUnused } from "./minnebok";
 import { mediaRef } from "./social";
 import { type Ctx, type Route, HttpError, body, now, requireHost, requireMe, text } from "./util";
 
@@ -30,24 +31,6 @@ async function mediaFor(ctx: Ctx, greetingIds: number[]) {
 async function withMedia(ctx: Ctx, g: GreetingRow | null) {
   if (!g) return null;
   return { ...g, media: (await mediaFor(ctx, [g.id])).get(g.id) ?? [] };
-}
-
-/**
- * Sletter filene fra R2, men bare de som ikke brukes noe annet sted (Wall, Minner, profilbilder
- * eller en annen hilsen). En gjest kan ellers legge ved en annens fil og slette den.
- */
-async function deleteUnused(ctx: Ctx, keys: string[]) {
-  for (const key of keys) {
-    const used = await ctx.env.DB.prepare(
-      `SELECT EXISTS (SELECT 1 FROM greeting_media WHERE media_key = ?1)
-           OR EXISTS (SELECT 1 FROM posts WHERE media_key = ?1)
-           OR EXISTS (SELECT 1 FROM memories WHERE media_key = ?1)
-           OR EXISTS (SELECT 1 FROM guests WHERE photo_key = ?1) AS used`,
-    )
-      .bind(key)
-      .first<{ used: number }>();
-    if (!used?.used) await ctx.env.MEDIA.delete(key);
-  }
 }
 
 /**
@@ -108,7 +91,10 @@ export const greetingRoutes: Route[] = [
         ),
       ]);
       const kept = new Set(media.map((m) => m.key));
-      await deleteUnused(ctx, before.map((m) => m.key).filter((k) => !kept.has(k)));
+      const removed = before.filter((m) => !kept.has(m.key));
+      // Bilder og videoer gjesten tar ut av hilsenen, havner i vertens minnebok.
+      await archiveMedia(ctx, "greeting_media", g!.id, me.id, removed.map((m) => ({ media_key: m.key, media_type: m.type })));
+      await deleteUnused(ctx, removed.map((m) => m.key));
       return { greeting: await withMedia(ctx, g) };
     },
   ],
@@ -120,10 +106,11 @@ export const greetingRoutes: Route[] = [
       const g = await ctx.env.DB.prepare("SELECT * FROM greetings WHERE guest_id = ?").bind(me.id).first<GreetingRow>();
       if (!g) return { ok: true };
       const keys = ((await mediaFor(ctx, [g.id])).get(g.id) ?? []).map((m) => m.key);
+      // Hilsenen slettes før mediaradene, så minnearkivet (migrering 0021) får med bildene.
       // Mediaradene slettes eksplisitt også, ikke bare via ON DELETE CASCADE.
       await ctx.env.DB.batch([
-        ctx.env.DB.prepare("DELETE FROM greeting_media WHERE greeting_id = ?").bind(g.id),
         ctx.env.DB.prepare("DELETE FROM greetings WHERE id = ?").bind(g.id),
+        ctx.env.DB.prepare("DELETE FROM greeting_media WHERE greeting_id = ?").bind(g.id),
       ]);
       await deleteUnused(ctx, keys);
       return { ok: true };

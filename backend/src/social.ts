@@ -1,5 +1,6 @@
 // Wall (tekst, bilder, video og kommentarer) og Minner (bilde og tekst fra et år gjesten velger, eller uten årstall).
 
+import { deleteUnused } from "./minnebok";
 import { sendPush } from "./push";
 import { type Ctx, type GuestRow, type Route, HttpError, body, newToken, now, photoUrl, requireMe, text } from "./util";
 
@@ -15,6 +16,26 @@ export const MAX_VIDEO_BYTES = 95 * 1024 * 1024;
 export const MAX_COMMENT = 1000;
 export const FIRST_YEAR = 1976;
 export const LAST_YEAR = 2027;
+
+/**
+ * Opptakstid og lengde fra appen (X-Taken-At, X-Duration), til minnefilmen. Appen leser dem
+ * fra filen før den komprimeres. Ugyldige verdier ignoreres; opplastingen skal aldri stoppe
+ * fordi metadata mangler.
+ */
+async function saveMediaMeta(ctx: Ctx, key: string, kind: "image" | "video") {
+  const takenRaw = ctx.req.headers.get("x-taken-at");
+  const taken = takenRaw ? new Date(takenRaw) : null;
+  // Fra 1900 til et døgn frem (klokka på telefonen kan gå litt feil).
+  const takenAt = taken && !isNaN(taken.getTime()) && taken.getUTCFullYear() >= 1900 && taken.getTime() < Date.now() + 86_400_000
+    ? taken.toISOString().replace(/\.\d{3}Z$/, "Z")
+    : null;
+  const dur = Number(ctx.req.headers.get("x-duration"));
+  const duration = kind === "video" && Number.isFinite(dur) && dur > 0 && dur < 3600 ? Math.round(dur * 10) / 10 : null;
+  if (takenAt === null && duration === null) return;
+  await ctx.env.DB.prepare("INSERT INTO media_meta (media_key, taken_at, duration, uploader_id, created_at) VALUES (?, ?, ?, ?, ?)")
+    .bind(key, takenAt, duration, ctx.me?.id ?? null, now())
+    .run();
+}
 
 /** Bilde eller video som allerede er lastet opp med POST /media. */
 export async function mediaRef(ctx: Ctx, key: unknown): Promise<{ key: string; kind: string } | null> {
@@ -59,6 +80,7 @@ export const socialRoutes: Route[] = [
       if (data.byteLength > max) throw new HttpError(413, `Filen er for stor (maks ${max / 1024 / 1024} MB)`);
       const key = `${newToken(16)}.${t.ext}`;
       await ctx.env.MEDIA.put(key, data, { httpMetadata: { contentType: type } });
+      await saveMediaMeta(ctx, key, t.kind);
       return { key, kind: t.kind, url: mediaUrl(key) };
     },
   ],
@@ -161,7 +183,7 @@ export const socialRoutes: Route[] = [
         ctx.env.DB.prepare("DELETE FROM post_likes WHERE post_id = ?").bind(id),
         ctx.env.DB.prepare("DELETE FROM posts WHERE id = ?").bind(id),
       ]);
-      if (p.media_key) await ctx.env.MEDIA.delete(p.media_key);
+      if (p.media_key) await deleteUnused(ctx, [p.media_key]);
       return { ok: true };
     },
   ],
@@ -258,7 +280,7 @@ export const socialRoutes: Route[] = [
       if (!m) throw new HttpError(404, "Fant ikke minnet");
       if (m.guest_id !== me.id && !me.is_host) throw new HttpError(403, "Du kan bare slette dine egne minner");
       await ctx.env.DB.prepare("DELETE FROM memories WHERE id = ?").bind(Number(ctx.params.id)).run();
-      if (m.media_key) await ctx.env.MEDIA.delete(m.media_key);
+      if (m.media_key) await deleteUnused(ctx, [m.media_key]);
       return { ok: true };
     },
   ],

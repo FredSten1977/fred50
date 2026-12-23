@@ -1,8 +1,16 @@
+import { blodproveRoutes } from "./blodprove";
+import { golfRoutes } from "./golf";
+import { golfDischargeRoutes } from "./golf_discharge";
+import { golfScoreRoutes } from "./golf_score";
 import { greetingRoutes } from "./greetings";
+import { legevaktRoutes, openLegevakt } from "./legevakt";
+import { filmRoutes } from "./film";
+import { memoryBookRoutes } from "./minnebok";
 import { partyRoutes } from "./party";
 import { pushRoutes } from "./push";
 import { serveMedia, socialRoutes } from "./social";
 import { playlistRoutes } from "./playlists";
+import { speechRoutes } from "./speeches";
 import { spotifyRoutes } from "./spotify";
 import { type Ctx, type Env, type Route, HttpError, json, sessionGuest } from "./util";
 
@@ -13,7 +21,15 @@ const routes: Route[] = [
   ...playlistRoutes,
   ...socialRoutes,
   ...pushRoutes,
+  ...speechRoutes,
   ...greetingRoutes,
+  ...golfRoutes,
+  ...legevaktRoutes,
+  ...blodproveRoutes,
+  ...memoryBookRoutes,
+  ...filmRoutes,
+  ...golfDischargeRoutes,
+  ...golfScoreRoutes,
 ];
 
 const compiled = routes.map(([method, path, handler]) => {
@@ -23,6 +39,11 @@ const compiled = routes.map(([method, path, handler]) => {
 });
 
 export default {
+  /** Cron (wrangler.toml): sender «Legevakten er åpen» søndag morgen, én gang. */
+  async scheduled(_event: ScheduledController, env: Env, exec: ExecutionContext): Promise<void> {
+    exec.waitUntil(openLegevakt(env));
+  },
+
   async fetch(req: Request, env: Env, exec?: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
     if (req.method === "OPTIONS") {
@@ -30,7 +51,7 @@ export default {
         headers: {
           "access-control-allow-origin": "*",
           "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
-          "access-control-allow-headers": "authorization, content-type",
+          "access-control-allow-headers": "authorization, content-type, x-taken-at, x-duration",
         },
       });
     }
