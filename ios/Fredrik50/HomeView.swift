@@ -8,6 +8,9 @@ struct HomeView: View {
     @State private var declineText = ""
     @State private var askDecline = false
     @State private var showMyPhoto = false
+    @State private var showPhotoPrompt = false
+    /// Gjesten (id) som allerede har fått spørsmålet om profilbilde, så det bare kommer én gang.
+    @AppStorage("f50.photoPromptGuestId") private var photoPromptGuestId = 0
 
     var body: some View {
         ScrollView {
@@ -82,7 +85,9 @@ struct HomeView: View {
             await store.loadPosts()
             await store.loadBroadcasts()
             if !store.isHost { await store.loadMessages() }
+            await askForPhotoOnce()
         }
+        .sheet(isPresented: $showPhotoPrompt) { PhotoPromptSheet().environmentObject(store) }
         .navigationDestination(isPresented: $store.openMessages) { GuestMessagesView() }
         .speechPolling()
         .refreshable {
@@ -94,21 +99,31 @@ struct HomeView: View {
         }
     }
 
+    /// Gjester uten profilbilde får spørsmålet én gang, rett etter innlogging.
+    private func askForPhotoOnce() async {
+        guard let me = store.guest, me.photoUrl == nil, store.rsvp != .declined,
+              photoPromptGuestId != me.id else { return }
+        try? await Task.sleep(for: .milliseconds(600))
+        photoPromptGuestId = me.id
+        showPhotoPrompt = true
+    }
+
     // MARK: Toppen
 
     private var header: some View {
         HStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: 10) {
-                // Eget profilbilde alltid synlig: trykk for å legge inn, bytte eller fjerne det.
+                // Eget profilbilde alltid synlig med kameramerke: trykk for å legge inn, bytte eller fjerne det.
                 Button { showMyPhoto = true } label: {
-                    GuestAvatar(name: store.guest?.name ?? "", photoUrl: store.guest?.photoUrl, size: 44, zoomable: false)
-                        .overlay(alignment: .bottomTrailing) {
-                            Image(systemName: store.guest?.photoUrl == nil ? "plus.circle.fill" : "pencil.circle.fill")
-                                .font(.system(size: 16))
-                                .symbolRenderingMode(.palette)
-                                .foregroundStyle(Theme.cream, Theme.red)
-                                .offset(x: 3, y: 3)
+                    HStack(spacing: 10) {
+                        GuestAvatar(name: store.guest?.name ?? "", photoUrl: store.guest?.photoUrl, size: 48, zoomable: false)
+                            .overlay(alignment: .bottomTrailing) { CameraBadge(size: 22).offset(x: 4, y: 4) }
+                        if store.guest?.photoUrl == nil {
+                            Text("Legg til bilde")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Theme.red)
                         }
+                    }
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(store.guest?.photoUrl == nil ? "Legg til profilbilde" : "Bytt profilbilde")
