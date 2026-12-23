@@ -17,5 +17,6 @@
 
 - [ ] PR-en gjør én ting
 - [ ] Testet i simulator / lokalt (`npm run dev`)
+- [ ] Backend: med i `deploy/samlet-test` før TestFlight-test (se CONTRIBUTING.md), aldri deployet fra egen gren
 - [ ] Nye D1-migreringer har neste ledige nummer og er trygge å kjøre på eksisterende data
 - [ ] Skjermbilder lagt ved hvis UI er endret

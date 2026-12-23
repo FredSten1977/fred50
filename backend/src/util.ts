@@ -20,6 +20,10 @@ export interface GuestRow {
   is_host: number;
   is_toastmaster: number;
   rsvp: string;
+  /** Vertens beskrivelse av gjesten (migrering 0009). */
+  bio?: string;
+  /** Profilbilde gjesten har lastet opp (migrering 0010). */
+  photo_key?: string | null;
   created_at: string;
 }
 
@@ -91,6 +95,9 @@ export async function sessionGuest(env: Env, req: Request): Promise<GuestRow | n
   return env.DB.prepare("SELECT g.* FROM sessions s JOIN guests g ON g.id = s.guest_id WHERE s.token = ?").bind(token).first<GuestRow>();
 }
 
+/** Adressen til et profilbilde, eller null. Samme /media/-adresse som bilder i Wall. */
+export const photoUrl = (key: string | null | undefined) => (key ? `/media/${key}` : null);
+
 export function publicGuest(g: GuestRow, withCode = false) {
   return {
     id: g.id,
@@ -99,6 +106,8 @@ export function publicGuest(g: GuestRow, withCode = false) {
     is_host: !!g.is_host,
     is_toastmaster: !!g.is_toastmaster,
     rsvp: g.rsvp,
+    bio: g.bio ?? "",
+    photo_url: photoUrl(g.photo_key),
     ...(withCode ? { code: g.code } : {}),
   };
 }
