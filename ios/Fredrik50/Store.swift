@@ -169,6 +169,8 @@ final class Store: ObservableObject {
     /// Serverens klokke minus telefonens, så nedtellingen stemmer selv om klokkene er litt ulike.
     @Published var clockOffset: TimeInterval = 0
     @Published var error: String?
+    /// Sant når gjesten har sagt nei til varsler. Da vises et kort på Hjem med vei til Innstillinger.
+    @Published var notificationsDenied = false
 
     private let api = API.shared
     private let guestKey = "fredrik50.guest"
@@ -515,9 +517,33 @@ final class Store: ObservableObject {
 
     // MARK: Push
 
+    /// Spør om lov til varsler første gang, og registrerer iPhonen hos serveren hver gang
+    /// appen åpnes eller kommer tilbake i forgrunnen. Slik fanges også gjester som har slått
+    /// på varsler i Innstillinger etterpå, eller som har fått nytt token.
     func enablePush() async {
-        let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
-        if granted { UIApplication.shared.registerForRemoteNotifications() }
+        let center = UNUserNotificationCenter.current()
+        var status = await center.notificationSettings().authorizationStatus
+        if status == .notDetermined {
+            _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
+            status = await center.notificationSettings().authorizationStatus
+        }
+        notificationsDenied = status == .denied
+        switch status {
+        case .authorized, .provisional, .ephemeral:
+            UIApplication.shared.registerForRemoteNotifications()
+        default: break
+        }
+    }
+
+    /// Åpner appens varslingsinnstillinger (eller appens side i Innstillinger på eldre iOS).
+    func openNotificationSettings() {
+        let urlString: String
+        if #available(iOS 17.4, *) {
+            urlString = UIApplication.openNotificationSettingsURLString
+        } else {
+            urlString = UIApplication.openSettingsURLString
+        }
+        if let url = URL(string: urlString) { UIApplication.shared.open(url) }
     }
 
     func registerDevice(token: Data) async {

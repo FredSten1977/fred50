@@ -5,6 +5,7 @@ import UserNotifications
 struct Fredrik50App: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var store = Store()
+    @Environment(\.scenePhase) private var scenePhase
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -14,6 +15,12 @@ struct Fredrik50App: App {
                 // hjelpetekster og felter nesten usynlige, så appen holdes alltid lys.
                 .preferredColorScheme(.light)
                 .onAppear { appDelegate.store = store }
+                // Tilbake i appen (f.eks. fra Innstillinger): sjekk varsler og send token på nytt.
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active, store.guest != nil {
+                        Task { await store.enablePush() }
+                    }
+                }
                 .alert("Obs", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
                     Button("OK", role: .cancel) {}
                 } message: {

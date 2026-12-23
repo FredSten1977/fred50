@@ -24,6 +24,9 @@ struct HomeView: View {
                     .padding(.bottom, 14)
 
                 VStack(alignment: .leading, spacing: 14) {
+                    if store.notificationsDenied {
+                        NotificationsOffCard()
+                    }
                     GolfInviteCard()
                     if askDecline {
                         declineCard
@@ -597,6 +600,27 @@ extension View {
 }
 
 /// Kortet på Hjem som åpner samtalen med Fredrik, med antall nye svar.
+/// Vises når varsler er slått av, så gjesten ikke går glipp av beskjeder fra Fredrik.
+/// Knappen åpner appens varslingsinnstillinger; kortet forsvinner når varsler er på.
+struct NotificationsOffCard: View {
+    @EnvironmentObject var store: Store
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: "bell.slash").font(.title2).foregroundStyle(Theme.red)
+                Text("Varsler er slått av").font(.system(size: 16, weight: .semibold))
+            }
+            Text("Slå på varsler, så får du med deg beskjeder og overraskelser fra Fredrik før festen.")
+                .font(.system(size: 14)).foregroundStyle(Theme.muted)
+            Button("Slå på varsler") { store.openNotificationSettings() }
+                .buttonStyle(RaisedButton(color: Theme.red))
+        }
+        .foregroundStyle(Theme.ink)
+        .bevelCard()
+    }
+}
+
 struct MessageHostCard: View {
     @EnvironmentObject var store: Store
 
