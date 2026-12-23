@@ -18,6 +18,7 @@ export interface GuestRow {
   name: string;
   plus_one: number;
   is_host: number;
+  is_toastmaster: number;
   rsvp: string;
   /** Vertens beskrivelse av gjesten (migrering 0009). */
   bio?: string;
@@ -103,6 +104,7 @@ export function publicGuest(g: GuestRow, withCode = false) {
     name: g.name,
     plus_one: !!g.plus_one,
     is_host: !!g.is_host,
+    is_toastmaster: !!g.is_toastmaster,
     rsvp: g.rsvp,
     bio: g.bio ?? "",
     photo_url: photoUrl(g.photo_key),
