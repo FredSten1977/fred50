@@ -41,6 +41,7 @@ final class API {
         var req = URLRequest(url: URL(string: Self.baseURL + path)!)
         req.httpMethod = method
         if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        req.setValue(String(appBuildNumber), forHTTPHeaderField: "X-App-Build")
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -53,6 +54,7 @@ final class API {
         var req = URLRequest(url: URL(string: Self.baseURL + path)!)
         req.timeoutInterval = 120
         if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        req.setValue(String(appBuildNumber), forHTTPHeaderField: "X-App-Build")
         let (data, res) = try await URLSession.shared.data(for: req)
         let status = (res as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
@@ -68,6 +70,7 @@ final class API {
         req.httpMethod = "POST"
         req.timeoutInterval = 300
         if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        req.setValue(String(appBuildNumber), forHTTPHeaderField: "X-App-Build")
         req.setValue(media.contentType, forHTTPHeaderField: "Content-Type")
         // Til minnefilmen: når det ble tatt, og hvor lang videoen er.
         if let taken = media.takenAt { req.setValue(ISO8601DateFormatter().string(from: taken), forHTTPHeaderField: "X-Taken-At") }
