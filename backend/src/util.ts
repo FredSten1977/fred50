@@ -24,6 +24,8 @@ export interface GuestRow {
   bio?: string;
   /** Profilbilde gjesten har lastet opp (migrering 0010). */
   photo_key?: string | null;
+  /** Bygget gjesten sist brukte appen med (migrering 0025). */
+  app_build?: number | null;
   created_at: string;
 }
 

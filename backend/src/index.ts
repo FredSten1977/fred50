@@ -1,3 +1,4 @@
+import { appVersionRoutes, rememberBuild } from "./appversion";
 import { blodproveRoutes } from "./blodprove";
 import { golfRoutes } from "./golf";
 import { golfDischargeRoutes } from "./golf_discharge";
@@ -30,6 +31,7 @@ const routes: Route[] = [
   ...filmRoutes,
   ...golfDischargeRoutes,
   ...golfScoreRoutes,
+  ...appVersionRoutes,
 ];
 
 const compiled = routes.map(([method, path, handler]) => {
@@ -51,7 +53,7 @@ export default {
         headers: {
           "access-control-allow-origin": "*",
           "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
-          "access-control-allow-headers": "authorization, content-type, x-taken-at, x-duration",
+          "access-control-allow-headers": "authorization, content-type, x-taken-at, x-duration, x-app-build",
         },
       });
     }
@@ -72,6 +74,7 @@ export default {
         me: await sessionGuest(env, req),
         waitUntil: (p) => (exec ? exec.waitUntil(p) : pending.push(p)),
       };
+      if (ctx.me) ctx.waitUntil(rememberBuild(ctx).catch((e) => console.error(e)));
       try {
         const out = await r.handler(ctx);
         await Promise.all(pending);
