@@ -5,11 +5,14 @@ import UserNotifications
 struct Fredrik50App: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var store = Store()
+    @StateObject private var updateGate = UpdateGate()
     @Environment(\.scenePhase) private var scenePhase
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(store)
+                .environmentObject(updateGate)
+                .task { await updateGate.check() }
                 .tint(Theme.red)
                 // Designet er lyst (krem, papir, oliven). I mørk modus blir systemets
                 // hjelpetekster og felter nesten usynlige, så appen holdes alltid lys.
@@ -17,6 +20,9 @@ struct Fredrik50App: App {
                 .onAppear { appDelegate.store = store }
                 // Tilbake i appen (f.eks. fra Innstillinger): sjekk varsler og send token på nytt.
                 .onChange(of: scenePhase) { _, phase in
+                    if phase == .active {
+                        Task { await updateGate.check() }
+                    }
                     if phase == .active, store.guest != nil {
                         Task { await store.enablePush() }
                     }
@@ -32,9 +38,13 @@ struct Fredrik50App: App {
 
 struct RootView: View {
     @EnvironmentObject var store: Store
+    @EnvironmentObject var updateGate: UpdateGate
     var body: some View {
         Group {
-            if store.guest == nil {
+            // Verten sperres aldri, så Fredrik alltid kan skru av kravet igjen.
+            if updateGate.isOutdated && !store.isHost {
+                UpdateRequiredView()
+            } else if store.guest == nil {
                 LoginView()
             } else if !store.envelopeOpened {
                 EnvelopeView()
@@ -44,6 +54,7 @@ struct RootView: View {
         }
         .animation(.easeInOut, value: store.guest?.id)
         .animation(.easeInOut, value: store.envelopeOpened)
+        .animation(.easeInOut, value: updateGate.isOutdated)
     }
 }
 

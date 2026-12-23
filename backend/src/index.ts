@@ -25,12 +25,12 @@ const routes: Route[] = [
   ...speechRoutes,
   ...greetingRoutes,
   ...golfRoutes,
-  ...golfDischargeRoutes,
   ...legevaktRoutes,
   ...blodproveRoutes,
-  ...golfScoreRoutes,
   ...memoryBookRoutes,
   ...filmRoutes,
+  ...golfDischargeRoutes,
+  ...golfScoreRoutes,
   ...appVersionRoutes,
 ];
 

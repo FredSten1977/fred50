@@ -132,9 +132,9 @@ async function guestView(ctx: Ctx, inv: InviteRow, me: GuestRow) {
     course_revealed: !!i.course_revealed,
     players: await players(ctx),
     injuries_open: !!i.injuries_open,
+    ...(await guestDischarges(ctx)),
     ...(await guestResult(ctx.env, inv.guest_id)),
     legevakt: await guestLegevakt(ctx, me),
-    ...(await guestDischarges(ctx)),
   };
 }
 
@@ -161,9 +161,9 @@ async function adminView(ctx: Ctx) {
     counts: { selected: count("selected"), invited: count("invited"), accepted: count("accepted"), declined: count("declined") },
     invites,
     legevakt: await hostLegevakt(ctx),
+    blodprove: await hostBlodprove(ctx.env),
     scores: await hostScores(ctx.env),
     injuries: (await ctx.env.DB.prepare("SELECT COUNT(*) AS n FROM golf_injuries").first<number>("n")) ?? 0,
-    blodprove: await hostBlodprove(ctx.env),
   };
 }
 
