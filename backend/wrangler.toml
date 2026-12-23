@@ -16,6 +16,11 @@ APNS_TOPIC = "no.fredrik50.app"
 # så verten kan koble til sin konto og backenden kan legge godkjente låter i spillelistene.
 # Lokalt: legg dem i .dev.vars.
 
+# Workers Logs: tar vare på console.log, blant annet registrering og sletting av push-tokens
+# (se push.ts), så de kan leses i Cloudflare-dashbordet i etterkant.
+[observability]
+enabled = true
+
 [[d1_databases]]
 binding = "DB"
 database_name = "fred50"
