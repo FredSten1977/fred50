@@ -93,7 +93,7 @@ struct SongsView: View {
                 let r = try await store.search(q)
                 if !Task.isCancelled { results = r }
             } catch {
-                if !Task.isCancelled { store.error = error.localizedDescription }
+                if !Task.isCancelled, !error.isCancellation { store.error = error.localizedDescription }
             }
         }
     }
