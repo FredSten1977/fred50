@@ -12,7 +12,17 @@ import { type Ctx, type GuestRow, type Route, HttpError, body, now, photoUrl, re
  * nei, får 404 med samme tekst som en ukjent adresse, så ingenting røper at golfdagen finnes.
  * Ja er bindende; bare verten kan melde en gjest av (ved å fjerne ham).
  */
+/** Plassene i bussen. Ingen sperre: verten kan invitere flere, og alle som er invitert kan si ja. */
 export const GOLF_SEATS = 16;
+
+/**
+ * Plassene appen viser («X av N»). Minst GOLF_SEATS, men aldri færre enn de som har fått
+ * invitasjonen, så appen (som gråer ut «Jeg er med!» når alt er tatt) aldri stenger noen ute.
+ */
+async function seatCount(ctx: Ctx): Promise<number> {
+  const sent = (await ctx.env.DB.prepare("SELECT COUNT(*) AS n FROM golf_invites WHERE status != 'selected'").first<number>("n")) ?? 0;
+  return Math.max(GOLF_SEATS, sent);
+}
 
 const INFO_FIELDS = ["title", "when_text", "meet_text", "invite_text", "deadline", "cost_text", "greenfee", "course", "bus_text", "program"] as const;
 /** Må ha innhold. Resten kan stå tomme. */
@@ -96,7 +106,7 @@ async function guestView(ctx: Ctx, inv: InviteRow, me: GuestRow) {
   const taken = await acceptedCount(ctx);
   const base = {
     status: inv.status,
-    seats: GOLF_SEATS,
+    seats: await seatCount(ctx),
     seats_taken: taken,
     title: i.title,
     when_text: i.when_text,
@@ -146,7 +156,7 @@ async function adminView(ctx: Ctx) {
   const i = await info(ctx);
   return {
     info: { ...i, reveal_details: !!i.reveal_details, teams_announced: !!i.teams_announced, course_revealed: !!i.course_revealed, injuries_open: !!i.injuries_open },
-    seats: GOLF_SEATS,
+    seats: await seatCount(ctx),
     teams: await teams(ctx),
     counts: { selected: count("selected"), invited: count("invited"), accepted: count("accepted"), declined: count("declined") },
     invites,
@@ -155,11 +165,6 @@ async function adminView(ctx: Ctx) {
     injuries: (await ctx.env.DB.prepare("SELECT COUNT(*) AS n FROM golf_injuries").first<number>("n")) ?? 0,
     blodprove: await hostBlodprove(ctx.env),
   };
-}
-
-/** Plasser som er lovet bort: de som har sagt ja, og de som har fått invitasjon uten å svare. */
-async function seatsInPlay(ctx: Ctx): Promise<number> {
-  return (await ctx.env.DB.prepare("SELECT COUNT(*) AS n FROM golf_invites WHERE status IN ('invited', 'accepted')").first<number>("n")) ?? 0;
 }
 
 // ---------- «Meld inn skade» ----------
@@ -266,15 +271,10 @@ export const golfRoutes: Route[] = [
       if (b.answer !== "accept" && b.answer !== "decline") throw new HttpError(400, "Svar ja eller nei");
       if (b.answer === "accept") {
         if (b.binding_confirmed !== true) throw new HttpError(400, "Du må bekrefte at påmeldingen er bindende");
-        // Telles og settes i én setning, så to samtidige ja ikke kan gi plass nummer 17.
-        const r = await ctx.env.DB.prepare(
-          `UPDATE golf_invites SET status = 'accepted', responded_at = ?1
-           WHERE guest_id = ?2 AND status = 'invited'
-             AND (SELECT COUNT(*) FROM golf_invites WHERE status = 'accepted') < ?3`,
-        )
-          .bind(now(), me.id, GOLF_SEATS)
+        // Ingen grense på antall ja (Fred ordner plassene selv hvis flere enn GOLF_SEATS vil være med).
+        await ctx.env.DB.prepare("UPDATE golf_invites SET status = 'accepted', responded_at = ? WHERE guest_id = ? AND status = 'invited'")
+          .bind(now(), me.id)
           .run();
-        if (!r.meta.changes) throw new HttpError(409, "Beklager, alle plassene er tatt");
       } else {
         await ctx.env.DB.prepare("UPDATE golf_invites SET status = 'declined', responded_at = ? WHERE guest_id = ?").bind(now(), me.id).run();
       }
@@ -283,7 +283,7 @@ export const golfRoutes: Route[] = [
         sendPush(
           ctx.env,
           await hostIds(ctx.env),
-          { title: yes ? "Golf-repair: ja ⛳️" : "Golf-repair: nei", body: `${me.name} ${yes ? "er med" : "kan ikke"} (${await acceptedCount(ctx)} av ${GOLF_SEATS})` },
+          { title: yes ? "Golf-repair: ja ⛳️" : "Golf-repair: nei", body: `${me.name} ${yes ? "er med" : "kan ikke"} (${await acceptedCount(ctx)} av ${await seatCount(ctx)})` },
           { data: { tab: "golf_admin" } },
         ),
       );
@@ -495,10 +495,7 @@ export const golfRoutes: Route[] = [
       const sel = await ctx.env.DB.prepare("SELECT guest_id FROM golf_invites WHERE status = 'selected'").all<{ guest_id: number }>();
       const ids = sel.results.map((x) => x.guest_id);
       if (ids.length === 0) throw new HttpError(400, "Ingen nye gjester å sende til");
-      const inPlay = await seatsInPlay(ctx);
-      if (inPlay + ids.length > GOLF_SEATS) {
-        throw new HttpError(400, `Det er ${GOLF_SEATS - inPlay} ledige plasser, men du har valgt ${ids.length}. Fjern noen først.`);
-      }
+      // Verten kan invitere så mange han vil, også flere enn GOLF_SEATS.
       const ts = now();
       await ctx.env.DB.prepare("UPDATE golf_invites SET status = 'invited', invited_at = ? WHERE status = 'selected'").bind(ts).run();
       // Nøytral tekst, så låseskjermen ikke røper noe for andre som ser telefonen.
