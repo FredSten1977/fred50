@@ -7,7 +7,6 @@ struct HomeView: View {
     @EnvironmentObject var store: Store
     @State private var declineText = ""
     @State private var askDecline = false
-    @State private var showMyPhoto = false
     @State private var showPhotoPrompt = false
     /// Gjesten (id) som allerede har fått spørsmålet om profilbilde, så det bare kommer én gang.
     @AppStorage("f50.photoPromptGuestId") private var photoPromptGuestId = 0
@@ -36,7 +35,7 @@ struct HomeView: View {
                     }
                     SpeechLiveCard()
                     // Til gjesten har lagt inn et bilde av seg selv. Ligger over sveipekortene
-                    // så det synes uten å skrolle. Etterpå byttes bildet via avataren øverst.
+                    // så det synes uten å skrolle. Etterpå byttes bildet ved å trykke på avataren øverst.
                     if store.guest?.photoUrl == nil && store.rsvp != .declined {
                         MyPhotoCard()
                     }
@@ -116,20 +115,8 @@ struct HomeView: View {
     private var header: some View {
         HStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: 10) {
-                // Eget profilbilde alltid synlig med kameramerke: trykk for å legge inn, bytte eller fjerne det.
-                Button { showMyPhoto = true } label: {
-                    HStack(spacing: 10) {
-                        GuestAvatar(name: store.guest?.name ?? "", photoUrl: store.guest?.photoUrl, size: 48, zoomable: false)
-                            .overlay(alignment: .bottomTrailing) { CameraBadge(size: 22).offset(x: 4, y: 4) }
-                        if store.guest?.photoUrl == nil {
-                            Text("Legg til bilde")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(Theme.red)
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(store.guest?.photoUrl == nil ? "Legg til profilbilde" : "Bytt profilbilde")
+                // Eget profilbilde øverst til venstre: ett trykk åpner bildevelgeren direkte.
+                MyAvatarButton()
                 VStack(alignment: .leading, spacing: 4) {
                     Text("VELKOMMEN, \((store.guest?.firstName ?? "").uppercased())")
                         .font(.system(size: 12, weight: .semibold)).tracking(3)
@@ -142,20 +129,6 @@ struct HomeView: View {
             }
             Spacer()
             EmbossedFifty()
-        }
-        .sheet(isPresented: $showMyPhoto) {
-            VStack(alignment: .leading, spacing: 16) {
-                MyPhotoCard()
-                Button("Ferdig") { showMyPhoto = false }
-                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.muted)
-                    .frame(maxWidth: .infinity)
-                Spacer(minLength: 0)
-            }
-            .padding(22)
-            .foregroundStyle(Theme.ink)
-            .background(Theme.cream.ignoresSafeArea())
-            .presentationDetents([.medium])
-            .environmentObject(store)
         }
     }
 
