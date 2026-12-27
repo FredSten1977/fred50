@@ -14,6 +14,18 @@ enum APIError: LocalizedError {
 
 struct OK: Decodable {}
 
+extension Error {
+    /// Sant når et kall ble avbrutt av appen selv, for eksempel fordi gjesten byttet fane
+    /// mens Hjem lastet, eller fordi en ny oppdatering erstattet den forrige. Det er ingen
+    /// ekte feil, så den skal ikke vises for gjesten (iOS kaller den bare «avbrutt»).
+    var isCancellation: Bool {
+        if self is CancellationError { return true }
+        if let u = self as? URLError, u.code == .cancelled { return true }
+        let ns = self as NSError
+        return ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled
+    }
+}
+
 final class API {
     static let shared = API()
     static let baseURL = "https://fred50-api.pintoholding.workers.dev"

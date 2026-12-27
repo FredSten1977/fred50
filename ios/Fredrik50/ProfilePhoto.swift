@@ -22,8 +22,9 @@ struct GuestAvatar: View {
                     default: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.line)
                     }
                 }
-                .contentShape(Circle())
-                .onTapGesture { if zoomable { showFull = true } }
+                // Trykket legges bare på når bildet kan forstørres. Ellers ville det
+                // spist trykket fra en knapp rundt avataren (f.eks. «Bytt bilde» på Hjem).
+                .modifier(TapToZoom(enabled: zoomable) { showFull = true })
                 .accessibilityAddTraits(zoomable ? .isButton : [])
                 .accessibilityHint(zoomable ? "Åpner bildet i fullskjerm" : "")
                 .fullScreenCover(isPresented: $showFull) { ZoomableImageViewer(url: url, caption: name) }
@@ -47,6 +48,18 @@ struct GuestAvatar: View {
 
     private func initials(_ name: String) -> String {
         name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
+    }
+}
+
+private struct TapToZoom: ViewModifier {
+    let enabled: Bool
+    let action: () -> Void
+    func body(content: Content) -> some View {
+        if enabled {
+            content.contentShape(Circle()).onTapGesture(perform: action)
+        } else {
+            content
+        }
     }
 }
 
@@ -140,7 +153,7 @@ extension UIImage {
 
 /// Spørsmålet om profilbilde som gjester uten bilde får én gang, rett etter innlogging.
 /// «Velg bilde» åpner bildevelgeren og laster opp med en gang; «Senere» lukker.
-/// Kortet på Hjem og kameraikonet på egen avatar står der fortsatt etterpå.
+/// Kortet på Hjem og avataren øverst til venstre (trykk for å velge bilde) står der fortsatt etterpå.
 struct PhotoPromptSheet: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
@@ -197,6 +210,69 @@ struct PhotoPromptSheet: View {
                         return
                     }
                     error = store.error; store.error = nil
+                } catch {
+                    self.error = error.localizedDescription
+                }
+                self.item = nil
+                busy = false
+            }
+        }
+    }
+}
+
+/// Eget profilbilde øverst til venstre på Hjem. Ett trykk åpner bildevelgeren
+/// direkte, og bildet lastes opp med en gang det er valgt. Holder man inne,
+/// kommer «Se bildet» og «Fjern bildet».
+struct MyAvatarButton: View {
+    @EnvironmentObject var store: Store
+    @State private var item: PhotosPickerItem?
+    @State private var busy = false
+    @State private var error: String?
+    @State private var showFull = false
+
+    var body: some View {
+        let me = store.guest
+        let hasPhoto = me?.photoUrl != nil
+        VStack(alignment: .leading, spacing: 6) {
+            PhotosPicker(selection: $item, matching: .images) {
+                HStack(spacing: 12) {
+                    GuestAvatar(name: me?.name ?? "", photoUrl: me?.photoUrl, size: 56, zoomable: false)
+                        .overlay { if busy { ProgressView().tint(Theme.cream).frame(width: 56, height: 56).background(.black.opacity(0.35), in: Circle()) } }
+                        .overlay(alignment: .bottomTrailing) { CameraBadge(size: 24).offset(x: 4, y: 4) }
+                    Text(busy ? "Laster opp …" : (hasPhoto ? "Bytt bilde" : "Legg til bilde"))
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(hasPhoto ? Theme.muted : Theme.red)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(busy)
+            .accessibilityLabel(hasPhoto ? "Bytt profilbilde" : "Legg til profilbilde")
+            .contextMenu {
+                if hasPhoto {
+                    Button { showFull = true } label: { Label("Se bildet", systemImage: "eye") }
+                    Button(role: .destructive) {
+                        busy = true
+                        Task { await store.removePhoto(); busy = false }
+                    } label: { Label("Fjern bildet", systemImage: "trash") }
+                }
+            }
+            if let error {
+                Text(error).font(.system(size: 13)).foregroundStyle(Theme.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .fullScreenCover(isPresented: $showFull) {
+            if let url = API.shared.url(me?.photoUrl) { ZoomableImageViewer(url: url, caption: me?.name ?? "") }
+        }
+        .onChange(of: item) {
+            guard let item else { return }
+            busy = true
+            error = nil
+            Task {
+                do {
+                    let picked = try await MediaLoader.loadProfilePhoto(item)
+                    if !(await store.setPhoto(picked)) { error = store.error; store.error = nil }
                 } catch {
                     self.error = error.localizedDescription
                 }

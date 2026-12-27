@@ -68,7 +68,7 @@ struct MemoryBookView: View {
             html = String(decoding: data, as: UTF8.self)
             error = nil
         } catch {
-            self.error = error.localizedDescription
+            if !error.isCancellation { self.error = error.localizedDescription }
         }
     }
 

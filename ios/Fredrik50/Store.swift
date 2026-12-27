@@ -196,10 +196,11 @@ final class Store: ObservableObject {
     }
 
     /// Kjører en handling og viser feilen i appen hvis den feiler.
+    /// Avbrutte kall (fanebytte, ny oppdatering) er ingen ekte feil og vises ikke.
     @discardableResult
     func run(_ op: () async throws -> Void) async -> Bool {
         do { try await op(); return true } catch {
-            self.error = error.localizedDescription
+            if !error.isCancellation { self.error = error.localizedDescription }
             return false
         }
     }
