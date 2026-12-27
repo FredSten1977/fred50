@@ -24,6 +24,7 @@ npm run typecheck && npm test
 | `POST /messages/replies/seen` | Gjesten har sett svarene fra verten |
 | `GET/POST /broadcasts` | Beskjed fra verten til alle (push) |
 | `GET/POST/DELETE /guests` | Verten lager gjester, som får hver sin kode |
+| `POST /guests/:id/name` | Verten retter navnet på en gjest (koden er den samme) |
 | `POST /devices` | Registrerer iPhonen for push |
 | `GET/POST /speeches`, `DELETE /speeches/:id` | «Hold en tale»: gjesten melder seg på eller trekker seg |
 | `POST /speeches/:id/decision`, `/:id/edit`, `/speeches/order` | Toastmaster godkjenner, endrer tid og setter rekkefølgen |

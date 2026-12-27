@@ -407,6 +407,16 @@ final class Store: ObservableObject {
         return created
     }
 
+    /// Verten retter navnet på en gjest. Koden er den samme, så gjesten er fortsatt logget inn.
+    func renameGuest(_ g: Guest, to name: String) async -> Bool {
+        let ok = await run { _ = try await api.request("POST", "/guests/\(g.id)/name", body: ["name": name], as: GuestResponse.self) }
+        if ok {
+            await loadGuests()
+            if g.id == guest?.id { await refreshMe() }
+        }
+        return ok
+    }
+
     // MARK: Gjestelisten
 
     func loadGuestList() async {

@@ -553,6 +553,34 @@ describe("verten", () => {
   });
 });
 
+describe("endre navn på gjest", () => {
+  it("verten kan rette navnet, og gjesten logger inn med samme kode som før", async () => {
+    const host = await app.login(HOST);
+    const guests = (await app.call("GET", "/guests", { token: host })).json.guests as { id: number; name: string; code: string }[];
+    const kari = guests.find((g) => g.name === "Kari Nordmann")!;
+
+    const saved = await app.call("POST", `/guests/${kari.id}/name`, { token: host, body: { name: "  Kari Nordmann Berg  " } });
+    expect(saved.status).toBe(200);
+    expect(saved.json.guest).toMatchObject({ name: "Kari Nordmann Berg", code: kari.code });
+
+    const token = await app.login(KARI);
+    expect((await app.call("GET", "/me", { token })).json.guest.name).toBe("Kari Nordmann Berg");
+    const list = (await app.call("GET", "/guestlist", { token })).json.guests.map((g: { name: string }) => g.name);
+    expect(list).toContain("Kari Nordmann Berg");
+    expect(list).not.toContain("Kari Nordmann");
+  });
+
+  it("bare verten kan endre navn, og navnet kan ikke være tomt eller for langt", async () => {
+    const host = await app.login(HOST);
+    const kari = await app.login(KARI);
+    expect((await app.call("POST", "/guests/1/name", { token: kari, body: { name: "Hacker" } })).status).toBe(403);
+    expect((await app.call("POST", "/guests/1/name", { body: { name: "Hacker" } })).status).toBe(401);
+    expect((await app.call("POST", "/guests/1/name", { token: host, body: { name: "   " } })).status).toBe(400);
+    expect((await app.call("POST", "/guests/1/name", { token: host, body: { name: "x".repeat(81) } })).status).toBe(400);
+    expect((await app.call("POST", "/guests/9999/name", { token: host, body: { name: "Hei" } })).status).toBe(404);
+  });
+});
+
 describe("gjestelisten", () => {
   it("alle gjester ser listen med vertens beskrivelser, uten koder og uten de som har meldt seg av", async () => {
     const host = await app.login(HOST);
