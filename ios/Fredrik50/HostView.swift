@@ -244,6 +244,8 @@ struct GuestsView: View {
     @State private var name = ""
     @State private var plusOne = false
     @State private var created: Guest?
+    @State private var renaming: Guest?
+    @State private var newName = ""
 
     var body: some View {
         Screen(title: "Gjester") {
@@ -277,10 +279,25 @@ struct GuestsView: View {
                     }
                     Spacer()
                     Text(g.code ?? "").font(.system(size: 17, weight: .semibold).monospacedDigit()).textSelection(.enabled)
+                    Button { newName = g.name; renaming = g } label: {
+                        Image(systemName: "pencil").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.red).padding(.leading, 6)
+                    }
+                    .accessibilityLabel("Endre navn på \(g.name)")
                 }.card()
             }
         }
         .task { await store.loadGuests() }
+        .alert("Endre navn", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { g in
+            TextField("Navn", text: $newName).textInputAutocapitalization(.words)
+            Button("Avbryt", role: .cancel) {}
+            Button("Lagre") {
+                let name = newName.trimmingCharacters(in: .whitespaces)
+                guard !name.isEmpty, name != g.name else { return }
+                Task { _ = await store.renameGuest(g, to: name) }
+            }
+        } message: { _ in
+            Text("Koden er den samme, så gjesten trenger ikke logge inn på nytt.")
+        }
     }
 
     private func label(_ rsvp: String) -> String {
