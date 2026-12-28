@@ -159,6 +159,20 @@ export const partyRoutes: Route[] = [
       return { guest: publicGuest(g!, true) };
     },
   ],
+  // Verten kan rette navnet på en gjest. Innlogging bruker koden, så den virker som før,
+  // og alle lister henter navnet fra guests, så det nye navnet vises overalt med en gang.
+  [
+    "POST",
+    "/guests/:id/name",
+    async (ctx) => {
+      requireHost(ctx);
+      const b = await body<{ name?: string }>(ctx.req);
+      const name = text(b.name, "Navn", 80);
+      const g = await ctx.env.DB.prepare("UPDATE guests SET name = ? WHERE id = ? RETURNING *").bind(name, Number(ctx.params.id)).first<GuestRow>();
+      if (!g) throw new HttpError(404, "Fant ikke gjesten");
+      return { guest: publicGuest(g, true) };
+    },
+  ],
   [
     "DELETE",
     "/guests/:id",
